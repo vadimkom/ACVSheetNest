@@ -49,7 +49,7 @@ This checkout (`C:/src/ACVSheetNest`, checked 2026-11-18) has two remotes, `orig
   - `nest-profiles.json` (Draft/Nest engine settings);
   - `shapes/`, `autosave/`, crash logs.
 - The user's CHF drawings: `E:/chf` (578 files, used to verify the CHF reader).
-- Toolchains (2026-11-17): Rust 1.99 (msvc) with cargo, Go 1.27, MinGW gcc, Node 24, .NET 10; no Python. See BUILDING.md for rebuilding Sparrow. Sparrow sources at 961ec31 are cloned in `C:/src/sparrow`.
+- Toolchains (2026-11-17): Rust 1.99 (msvc) with cargo, Go 1.27, MinGW gcc, Node 24, .NET 10; Python through uv (`C:/Users/vadim/.local/bin/uv.exe`, CPython 3.12–3.14; `uv run python ...`), not on PATH as `python`. For one-off text edits use the Edit tool or uv, not `go run` scripts: ESET Online Scanner's periodic scan flags their unsigned `main.exe` in `%LOCALAPPDATA%/go-build` (WinGo/GenKryptik) and deletes them (2026-11-26). See BUILDING.md for rebuilding Sparrow. Sparrow sources at 961ec31 are cloned in `C:/src/sparrow`.
 - Do not kill the user's running SheetNest without asking. Stop only the test instances you started, by their own process id. The MSI scripts up to 1.1.40 closed every running SheetNest (which killed the user's open job on 2026-10-15); from 1.1.41 they do not.
 - Each running copy autosaves to `%LOCALAPPDATA%/SheetNest/autosave/recovery-{pid}.dnest`; recovery is offered only for a copy that is no longer running. Screenshot automation: `assets/demo/take-screenshots.ps1` (-language, -width, -height).
 
