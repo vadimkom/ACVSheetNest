@@ -66,51 +66,6 @@ impl Nfp {
     }
 }
 
-/// The point type used by the orbiting algorithm: an `SvgPoint` plus the `Marked`
-/// working flag of the C# port (used like `svg-nest`'s `marked = 1`).
-#[derive(Debug, Clone, Copy)]
-struct PolyPoint {
-    point: SvgPoint,
-    marked: bool,
-}
-
-impl PolyPoint {
-    fn new(x: f64, y: f64) -> Self {
-        Self {
-            point: SvgPoint::new(x, y),
-            marked: false,
-        }
-    }
-
-    fn from_svg(p: SvgPoint) -> Self {
-        Self { point: p, marked: false }
-    }
-}
-
-struct Poly {
-    points: Vec<PolyPoint>,
-    offset: (f64, f64), // OffsetX/OffsetY while orbiting
-}
-
-impl Poly {
-    fn x(&self, i: usize) -> f64 {
-        self.points[i].point.x
-    }
-    fn y(&self, i: usize) -> f64 {
-        self.points[i].point.y
-    }
-    fn len(&self) -> usize {
-        self.points.len()
-    }
-    /// Translated X: `a[i].X + offsetx`, as the C# reads all over the algorithm.
-    fn ox(&self, i: usize) -> f64 {
-        self.points[i].point.x + self.offset.0
-    }
-    fn oy(&self, i: usize) -> f64 {
-        self.points[i].point.y + self.offset.1
-    }
-}
-
 mod orbits;
 
 pub use orbits::{no_fit_polygon, no_fit_polygon_rectangle};

@@ -155,11 +155,6 @@ fn unscale_contours(contours: &[Vec<SvgPoint>], k: f64) -> Vec<Vec<SvgPoint>> {
     scale_contours(contours, 1.0 / k)
 }
 
-#[inline]
-fn maybe_scale(contours: &[Vec<SvgPoint>], k: f64) -> Vec<Vec<SvgPoint>> {
-    if (k - 1.0).abs() < 1e-12 { contours.to_vec() } else { scale_contours(contours, k) }
-}
-
 /// `contours_intersect` at a caller-chosen effective scale.
 pub fn contours_intersect_at_scale(a: &[Vec<SvgPoint>], b: &[Vec<SvgPoint>], factor: f64) -> bool {
     if (factor - 1.0).abs() < 1e-12 {
@@ -227,7 +222,45 @@ pub fn minkowski_nfp(a: &[SvgPoint], b: &[SvgPoint], units_per_mm: f64) -> Vec<V
     if a.len() < 3 || b.len() < 3 {
         return Vec::new();
     }
+    let a_ccw = nest_geom::convex::clean_ccw(a);
+    let neg_b: Vec<SvgPoint> = b.iter().map(|p| SvgPoint::new(-p.x, -p.y)).collect();
+    let b_ccw = nest_geom::convex::clean_ccw(&neg_b);
+    let da = nest_geom::convex::convex_decompose(&a_ccw);
+    let db = nest_geom::convex::convex_decompose(&b_ccw);
     let k = units_per_mm / DEFAULT_CLIPPER_SCALE;
+
+    if !da.is_empty() && !db.is_empty() {
+        if da.len() == 1 && db.len() == 1 {
+            let sum = nest_geom::convex::convex_minkowski_sum(&da[0], &db[0]);
+            if sum.len() >= 3 {
+                return vec![sum];
+            }
+        }
+        let mut pieces: Vec<Vec<SvgPoint>> = Vec::with_capacity(da.len() * db.len());
+        for pa in &da {
+            for pb in &db {
+                let sum = nest_geom::convex::convex_minkowski_sum(pa, pb);
+                if sum.len() >= 3 {
+                    pieces.push(sum.into_iter().map(|p| SvgPoint::new(p.x * k, p.y * k)).collect());
+                }
+            }
+        }
+        if !pieces.is_empty() {
+            let merged = boolean_op_deci(ClipOp::Union, &pieces, &[]).unwrap_or_default();
+            let out: Vec<Vec<SvgPoint>> = merged
+                .into_iter()
+                .filter(|p| p.len() >= 3 && nest_geom::convex::signed_area_ccw(p) > 0.0)
+                .map(|p| p.into_iter().map(|q| SvgPoint::new(q.x / k, q.y / k)).collect())
+                .collect();
+            if !out.is_empty() {
+                return out;
+            }
+        }
+    }
+
+    if a.len().saturating_mul(b.len()) > 25_000 {
+        return Vec::new();
+    }
     let signed_area = |p: &[SvgPoint]| -> f64 {
         (0..p.len()).map(|i| { let (u, v) = (p[i], p[(i + 1) % p.len()]); u.x * v.y - v.x * u.y }).sum::<f64>() / 2.0
     };

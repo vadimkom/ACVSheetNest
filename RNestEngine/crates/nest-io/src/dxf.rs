@@ -823,7 +823,7 @@ fn approximate_entities(
                 let major = (ax * ax + ay * ay).sqrt();
                 if major >= 1e-12 {
                     let ratio = minor_ratio.abs();
-                    let mut from = *start_param;
+                    let from = *start_param;
                     let mut to = *end_param;
                     if (to - from).abs() < 1e-12 {
                         to = from + std::f64::consts::TAU; // full ellipse / unset sweep

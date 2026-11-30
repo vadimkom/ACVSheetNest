@@ -16,6 +16,7 @@ path = "src/make_job.rs"
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+rayon = "1"
 nest-geom.workspace = true
 nest-io.workspace = true
 nest-engine.workspace = true

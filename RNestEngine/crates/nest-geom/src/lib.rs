@@ -3,6 +3,7 @@
 //! Ported from `DeepNestLib.Core` (ACVSheetNest / DeepNestPort): `GeometryUtil.cs`,
 //! `Simplify.cs`, `PolygonBounds.cs`, `SvgPoint.cs`.
 
+pub mod convex;
 pub mod simplify;
 
 pub use simplify::{simplify_polygon, SimplifyOptions};

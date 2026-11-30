@@ -118,6 +118,9 @@ impl NfpCache {
     /// with quarter turns). One orbit per canonical pair serves all four
     /// orientations of the same two drawings.
     fn get_rot(&self, a: &Nfp, b: &Nfp, inside: bool, ra: f64, rb: f64) -> Option<Arc<Vec<Nfp>>> {
+        if let Some(hit) = self.0.read().unwrap().get(&nfp_key(a, b, inside)) {
+            return hit.clone();
+        }
         let quarter = |v: f64| -> Option<f64> {
             let m = (v / 90.0).round();
             ((v - m * 90.0).abs() < 1e-6).then_some(m * 90.0)
@@ -156,14 +159,25 @@ impl NfpCache {
                 })
                 .collect();
             align_to_box(&mut rev_pts, &b0, &a_neg);
-            let _ = self
-                .0
-                .write()
-                .unwrap()
-                .entry(nfp_key(&b0, &a_neg, false))
+            let mut rev_ab: Vec<Nfp> = rotated
+                .iter()
+                .map(|n| Nfp::new(n.points.iter().map(|p| SvgPoint::new(-p.x, -p.y)).collect()))
+                .collect();
+            align_to_box(&mut rev_ab, b, a);
+
+            let mut map = self.0.write().unwrap();
+            map.entry(nfp_key(&b0, &a_neg, false))
                 .or_insert_with(|| Some(Arc::new(rev_pts)));
+            map.entry(nfp_key(b, a, false))
+                .or_insert_with(|| Some(Arc::new(rev_ab)));
         }
-        Some(Arc::new(rotated))
+        let res = Arc::new(rotated);
+        self.0
+            .write()
+            .unwrap()
+            .entry(nfp_key(a, b, inside))
+            .or_insert_with(|| Some(res.clone()));
+        Some(res)
     }
 }
 
@@ -248,7 +262,7 @@ fn inner_nfp(a: &Nfp, b: &Nfp) -> Option<Vec<Nfp>> {
 /// lies within a small tolerance of the mean radius around the box centre.
 /// Returns the centre and radius.
 fn circle_of(points: &[SvgPoint]) -> Option<(SvgPoint, f64)> {
-    if points.len() < 8 || points.len() > 4096 { return None; }
+    if points.len() < 16 || points.len() > 4096 { return None; }
     let b = bounds_of(points)?;
     let (w, h) = (b.width(), b.height());
     if w <= 0.0 || h <= 0.0 || (w - h).abs() > 1e-3 * w.max(h) { return None; }
@@ -260,11 +274,17 @@ fn circle_of(points: &[SvgPoint]) -> Option<(SvgPoint, f64)> {
     let r = r_sum / points.len() as f64;
     if r <= 0.0 { return None; }
     let tol = (1e-3 * r).max(1e-6);
-    let circular = points.iter().all(|p| {
+    let mut max_chord = 0.0f64;
+    for i in 0..points.len() {
+        let p = points[i];
         let d = ((p.x - c.x).powi(2) + (p.y - c.y).powi(2)).sqrt();
-        (d - r).abs() <= tol
-    });
-    circular.then_some((c, r))
+        if (d - r).abs() > tol {
+            return None;
+        }
+        let q = points[(i + 1) % points.len()];
+        max_chord = max_chord.max((q.x - p.x).hypot(q.y - p.y));
+    }
+    (max_chord < 0.5 * r).then_some((c, r))
 }
 
 /// Positions of B's origin at which B touches or overlaps A (A ⊕ −B).
@@ -300,7 +320,7 @@ fn outer_nfp(a: &Nfp, b: &Nfp) -> Option<Vec<Nfp>> {
         }
     };
     if let Some((cb, rb)) = circle_of(&b.points) {
-        let mut grown = nest_clip::inflate_paths_round(&[a.points.clone()], rb);
+        let mut grown = nest_clip::inflate_paths_round_at_scale(&[a.points.clone()], rb, 10.0);
         grown.retain(|c| c.len() >= 3);
         if !grown.is_empty() {
             for c in grown.iter_mut() {
@@ -311,7 +331,7 @@ fn outer_nfp(a: &Nfp, b: &Nfp) -> Option<Vec<Nfp>> {
         }
     }
     if let Some((ca, ra)) = circle_of(&a.points) {
-        let mut grown = nest_clip::inflate_paths_round(&[b.points.clone()], ra);
+        let mut grown = nest_clip::inflate_paths_round_at_scale(&[b.points.clone()], ra, 10.0);
         grown.retain(|c| c.len() >= 3);
         if !grown.is_empty() {
             for c in grown.iter_mut() {
@@ -382,7 +402,7 @@ pub fn svgnest_nest(
     // other, which neither an all-free nor an all-locked attempt finds.
     if sheets
         .iter()
-        .max_by(|a, b| (a.width * a.height).partial_cmp(&(b.width * b.height)).unwrap())
+        .max_by(|a, b| (a.width * a.height).total_cmp(&(b.width * b.height)))
         .is_some()
     {
         let first_order = attempts.first().cloned();
@@ -402,13 +422,10 @@ pub fn svgnest_nest(
                     }
                     let mut best = 0;
                     for k in 1..variants.len() {
-                        let v = &variants[k];
-                        let vb = &v.bounds;
-                        let (vl, vs) = (vb.width().max(vb.height()), vb.width().min(vb.height()));
+                        let vb = &variants[k].bounds;
                         let vb2 = &variants[best].bounds;
-                        let (bl, bs) = (vb2.width().max(vb2.height()), vb2.width().min(vb2.height()));
-                        let score = |h: f64, w: f64| if tall { h } else { w };
-                        if score(vl, vs) > score(bl, bs) + 1e-9 {
+                        let score = |bb: &Bounds| if tall { bb.height() } else { bb.width() };
+                        if score(vb) > score(vb2) + 1e-9 {
                             best = k;
                         }
                     }
@@ -441,7 +458,7 @@ pub fn svgnest_nest(
                 (short > 1e-9).then_some(long / short)
             })
             .collect();
-        aspects.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        aspects.sort_by(|a, b| a.total_cmp(b));
         aspects.get(aspects.len() / 2).copied().unwrap_or(1.0) >= 2.0
     };
     let combos: Vec<(Gene, Vec<usize>, bool)> = attempts
@@ -582,7 +599,7 @@ fn fixture(name: &str, outer: &[SvgPoint], holes: &[Vec<SvgPoint>], spacing: f64
     let b = bounds_of(&eff)?;
     // The origin on the position grid, at or below the box: the pair check
     // remembers its verdicts by grid offsets.
-    let q = 1.0 / factor;
+    let q = 1.0 / (factor * nest_clip::DEFAULT_CLIPPER_SCALE);
     let (x, y) = (snap_to_clip((b.min_x / q).floor() * q, factor), snap_to_clip((b.min_y / q).floor() * q, factor));
     let local = |points: &[SvgPoint]| translate_points(points, -x, -y);
     let detail = RawDetail { bends: Vec::new(), name: name.to_owned(), outer: local(outer), children: holes.iter().map(|h| local(h)).collect() };
@@ -591,6 +608,13 @@ fn fixture(name: &str, outer: &[SvgPoint], holes: &[Vec<SvgPoint>], spacing: f64
     if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
         return None;
     }
+    let local_eff = local(&eff);
+    let convex_pieces = Arc::new(
+        nest_geom::convex::convex_decompose(&local_eff)
+            .into_iter()
+            .filter_map(|p| bounds_of(&p).map(|pb| (pb, p)))
+            .collect(),
+    );
     Some(Placed {
         id: usize::MAX,
         name: name.to_owned(),
@@ -601,7 +625,8 @@ fn fixture(name: &str, outer: &[SvgPoint], holes: &[Vec<SvgPoint>], spacing: f64
         y,
         detail: Arc::new(detail),
         hole_bounds: Arc::new(hole_bounds),
-        effective_outer: local(&eff),
+        effective_outer: local_eff,
+        convex_pieces,
         bounds,
         all_holes: None,
         fixed: true,
@@ -641,7 +666,7 @@ fn sheet_fixtures(sheet: &SheetLoadInfo, config: &Config) -> Vec<Placed> {
 /// a thousand of them, and each is a contour to test and to copy.
 fn drop_useless_holes(parts: &mut [ExpandedPart]) {
     let mut sizes: Vec<(f64, f64)> = parts.iter().flat_map(|p| p.variants.iter().map(|v| (v.bounds.width(), v.bounds.height()))).collect();
-    sizes.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    sizes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
     sizes.dedup();
     let useful = |hb: &Option<Bounds>| hb.is_some_and(|hb| sizes.iter().any(|&(w, h)| w <= hb.width() + 1e-6 && h <= hb.height() + 1e-6));
     // Copies of a row share one detail; they must share the thinned one too.
@@ -685,6 +710,7 @@ struct PartVariant {
     hole_bounds: Arc<Vec<Option<Bounds>>>,
     /// Effective outer used for spacing/NFP/collision boundary (inflated by spacing/2 if needed).
     effective_outer: Vec<SvgPoint>,
+    convex_pieces: Arc<Vec<(Bounds, Vec<SvgPoint>)>>,
     bounds: Bounds,
     area: f64,
     nfp_outer: Nfp,
@@ -717,6 +743,7 @@ struct Placed {
     detail: Arc<RawDetail>,
     hole_bounds: Arc<Vec<Option<Bounds>>>,
     effective_outer: Vec<SvgPoint>,
+    convex_pieces: Arc<Vec<(Bounds, Vec<SvgPoint>)>>,
     bounds: Bounds,
     all_holes: Option<Arc<Vec<Vec<SvgPoint>>>>,
     /// Stays where it is: a part that already lay on the sheet, or a ghost.
@@ -739,6 +766,7 @@ impl Placed {
             detail: var.detail.clone(),
             hole_bounds: var.hole_bounds.clone(),
             effective_outer: var.effective_outer.clone(),
+            convex_pieces: var.convex_pieces.clone(),
             bounds: var.bounds,
             all_holes: var.all_holes.clone(),
             fixed: false,
@@ -775,6 +803,12 @@ fn make_variant(source: &RawDetail, rot: f64, mirrored: bool, config: &Config, s
     let bounds = bounds_of(&eff).unwrap_or(zero);
     let area = nest_geom::polygon_area(&eff).abs();
     let hole_bounds = detail.children.iter().map(|c| bounds_of(c)).collect();
+    let convex_pieces = Arc::new(
+        nest_geom::convex::convex_decompose(&eff)
+            .into_iter()
+            .filter_map(|p| bounds_of(&p).map(|pb| (pb, p)))
+            .collect(),
+    );
     Some(PartVariant {
         rotation: rot,
         mirrored,
@@ -782,6 +816,7 @@ fn make_variant(source: &RawDetail, rot: f64, mirrored: bool, config: &Config, s
         hole_bounds: Arc::new(hole_bounds),
         nfp_outer: Nfp::new(eff.clone()),
         effective_outer: eff,
+        convex_pieces,
         bounds,
         area,
         all_holes: None,
@@ -813,7 +848,7 @@ pub(crate) fn effective_outline(outer: &[SvgPoint], spacing: f64, clip_scale: f6
     let inflated = nest_clip::inflate_paths_at_scale(&[outer.to_vec()], spacing / 2.0, factor);
     inflated
         .into_iter()
-        .max_by(|a, b| nest_geom::polygon_area(a).abs().partial_cmp(&nest_geom::polygon_area(b).abs()).unwrap())
+        .max_by(|a, b| nest_geom::polygon_area(a).abs().total_cmp(&nest_geom::polygon_area(b).abs()))
         .unwrap_or_else(|| outer.to_vec())
 }
 
@@ -826,7 +861,8 @@ fn expand_parts(
     let mut next_id = 0usize;
 
     for part in parts {
-        let source = catalogue(&part.name);
+        let mut source = catalogue(&part.name);
+        source.outer = crate::geom::ensure_ccw(&source.outer);
         let total = part.quantity.saturating_add(part.mirrored_quantity);
         if total == 0 {
             continue;
@@ -894,7 +930,7 @@ fn build_attempts(parts: &[ExpandedPart], config: &Config) -> Vec<Gene> {
 
     let mut by_area = base.clone();
     by_area.sort_by(|&a, &b| {
-        parts[b].variants[0].area.partial_cmp(&parts[a].variants[0].area).unwrap().then(a.cmp(&b))
+        parts[b].variants[0].area.total_cmp(&parts[a].variants[0].area).then(a.cmp(&b))
     });
     orders.push(by_area);
 
@@ -902,21 +938,21 @@ fn build_attempts(parts: &[ExpandedPart], config: &Config) -> Vec<Gene> {
     by_side.sort_by(|&a, &b| {
         let ma = parts[a].variants[0].bounds.width().max(parts[a].variants[0].bounds.height());
         let mb = parts[b].variants[0].bounds.width().max(parts[b].variants[0].bounds.height());
-        mb.partial_cmp(&ma).unwrap().then(a.cmp(&b))
+        mb.total_cmp(&ma).then(a.cmp(&b))
     });
     if orders.iter().all(|x| x != &by_side) { orders.push(by_side); }
 
     // by width (descending)
     let mut by_w = base.clone();
-    by_w.sort_by(|&a,&b| parts[b].variants[0].bounds.width().partial_cmp(&parts[a].variants[0].bounds.width()).unwrap().then(a.cmp(&b)));
+    by_w.sort_by(|&a,&b| parts[b].variants[0].bounds.width().total_cmp(&parts[a].variants[0].bounds.width()).then(a.cmp(&b)));
     if orders.iter().all(|x| x != &by_w) { orders.push(by_w); }
     // by height (descending)
     let mut by_h = base.clone();
-    by_h.sort_by(|&a,&b| parts[b].variants[0].bounds.height().partial_cmp(&parts[a].variants[0].bounds.height()).unwrap().then(a.cmp(&b)));
+    by_h.sort_by(|&a,&b| parts[b].variants[0].bounds.height().total_cmp(&parts[a].variants[0].bounds.height()).then(a.cmp(&b)));
     if orders.iter().all(|x| x != &by_h) { orders.push(by_h); }
     // by area ascending (small first) - can help fill gaps
     let mut by_area_asc = base.clone();
-    by_area_asc.sort_by(|&a,&b| parts[a].variants[0].area.partial_cmp(&parts[b].variants[0].area).unwrap().then(a.cmp(&b)));
+    by_area_asc.sort_by(|&a,&b| parts[a].variants[0].area.total_cmp(&parts[b].variants[0].area).then(a.cmp(&b)));
     if orders.iter().all(|x| x != &by_area_asc) { orders.push(by_area_asc); }
 
     if orders.iter().all(|x| x != &base) { orders.push(base); }
@@ -956,7 +992,7 @@ fn build_attempts(parts: &[ExpandedPart], config: &Config) -> Vec<Gene> {
 /// ~half-unit slivers between parts after compaction slides).
 fn snap_to_clip(x: f64, factor: f64) -> f64 {
     if !(factor.is_finite()) || factor <= 0.0 { return x; }
-    let q = 1.0 / factor;
+    let q = 1.0 / (factor * nest_clip::DEFAULT_CLIPPER_SCALE);
     (x / q).round() * q
 }
 
@@ -1030,17 +1066,6 @@ fn is_better(a: &NestResult, b: &NestResult) -> bool {
     a.fitness < b.fitness - 1e-12
 }
 
-fn pick_better(a: NestResult, b: NestResult) -> NestResult {
-    let sa = a.sheets.iter().filter(|s| !s.placements.is_empty()).count();
-    let sb = b.sheets.iter().filter(|s| !s.placements.is_empty()).count();
-    // Placing every part comes first: a nest on fewer sheets that leaves parts
-    // off is not the better nest.
-    if a.unplaced.len() != b.unplaced.len() { return if a.unplaced.len() < b.unplaced.len() { a } else { b }; }
-    if sa != sb { return if sa < sb { a } else { b }; }
-    if (a.fitness - b.fitness).abs() > 1e-12 { return if a.fitness < b.fitness { a } else { b }; }
-    a
-}
-
 fn place_once(
     sheets: &[SheetLoadInfo],
     parts: &[ExpandedPart],
@@ -1105,7 +1130,7 @@ fn ga_nest(
             .iter()
             .enumerate()
             .min_by(|(_, a), (_, b)| {
-                a.bounds.area().partial_cmp(&b.bounds.area()).unwrap()
+                a.bounds.area().total_cmp(&b.bounds.area())
             })
             .map(|(k, _)| k)
     };
@@ -1114,7 +1139,7 @@ fn ga_nest(
     let adam: Gene = {
         let mut order: Vec<usize> = (0..parts.len()).collect();
         order.sort_by(|&a, &b| {
-            parts[b].variants[0].area.partial_cmp(&parts[a].variants[0].area).unwrap().then(a.cmp(&b))
+            parts[b].variants[0].area.total_cmp(&parts[a].variants[0].area).then(a.cmp(&b))
         });
         order.iter().map(|&i| (i, adam_variant(i))).collect()
     };
@@ -1214,8 +1239,9 @@ fn ga_nest(
     let elitism = (population_size / 10).max(1);
 
     for _gen in 0..config.generations.saturating_sub(1) {
+        if cancelled(config) { break; }
         // sort by fitness ascending
-        population.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+        population.sort_by(|a, b| a.1.total_cmp(&b.1));
         let mut new_pop: Vec<(Gene, f64)> = population[..elitism.min(population.len())].to_vec();
         let mut guard = 0usize;
         let mut batch: Vec<Gene> = Vec::new();
@@ -1442,7 +1468,7 @@ fn sheet_orders(instances: &[(usize, &SheetLoadInfo)]) -> Vec<Vec<usize>> {
     by_area.sort_by(|&a, &b| {
         let aa = instances[a].1.width * instances[a].1.height;
         let ab = instances[b].1.width * instances[b].1.height;
-        ab.partial_cmp(&aa).unwrap().then(a.cmp(&b))
+        ab.total_cmp(&aa).then(a.cmp(&b))
     });
     // Stock of a better priority (offcuts) goes first in either order.
     let mut base = base;
@@ -1585,7 +1611,7 @@ fn reinsertion_pass(
     order.sort_by(|&a, &b| {
         let aa = placed[a].bounds.area();
         let ab = placed[b].bounds.area();
-        ab.partial_cmp(&aa).unwrap().then(a.cmp(&b))
+        ab.total_cmp(&aa).then(a.cmp(&b))
     });
 
     for &idx in &order {
@@ -1675,7 +1701,7 @@ fn shape_sig(n: &Nfp) -> ShapeSig {
         for b in qy.to_le_bytes() { h ^= b as u64; h = h.wrapping_mul(1099511628211); }
     }
     if n.points.is_empty() { minx=0.0; miny=0.0; maxx=0.0; maxy=0.0; }
-    (n.points.len(), (minx*1000.0) as i64, (miny*1000.0) as i64, (maxx*1000.0) as i64, (maxy*1000.0) as i64, ((sx+sy)*100.0) as i64, h)
+    (n.points.len(), (minx*1000.0).round() as i64, (miny*1000.0).round() as i64, (maxx*1000.0).round() as i64, (maxy*1000.0).round() as i64, ((sx+sy)*100.0).round() as i64, h)
 }
 
 fn nfp_key(a: &Nfp, b: &Nfp, inside: bool) -> NfpKey {
@@ -1810,9 +1836,9 @@ fn candidate_positions(
             // bbox forbidden fallback
             forbidden.push(vec![
                 SvgPoint::new(pl.x - var.bounds.width(), pl.y - var.bounds.height()),
-                SvgPoint::new(pl.x + pl.bounds.width()*2.0, pl.y - var.bounds.height()),
-                SvgPoint::new(pl.x + pl.bounds.width()*2.0, pl.y + pl.bounds.height()*2.0),
-                SvgPoint::new(pl.x - var.bounds.width(), pl.y + pl.bounds.height()*2.0),
+                SvgPoint::new(pl.x + pl.bounds.width(), pl.y - var.bounds.height()),
+                SvgPoint::new(pl.x + pl.bounds.width(), pl.y + pl.bounds.height()),
+                SvgPoint::new(pl.x - var.bounds.width(), pl.y + pl.bounds.height()),
             ]);
         }
     }
@@ -1820,13 +1846,7 @@ fn candidate_positions(
     let mut feasible: Vec<Vec<SvgPoint>> = inner_regions.iter().map(|n| n.points.clone()).collect();
     if !forbidden.is_empty() {
         // clipper2 difference takes (subject, clip)
-        let clipped = nest_clip::difference_paths_at_scale(&feasible, &forbidden, nest_clip::scale_factor(config.clipper_scale));
-        if !clipped.is_empty() {
-            feasible = clipped;
-        } else {
-            // fallback to inner if clip failed oddly
-            feasible = inner_regions.iter().map(|n| n.points.clone()).collect();
-        }
+        feasible = nest_clip::difference_paths_at_scale(&feasible, &forbidden, nest_clip::scale_factor(config.clipper_scale));
     }
 
     // Part-in-hole: holes of placed parts can host smaller parts (inner NFP of hole as container)
@@ -1882,7 +1902,7 @@ fn candidate_positions(
     for &(x, y) in &hole_pts { in_hole.insert((x.to_bits(), y.to_bits())); }
     pts.extend(hole_pts);
 
-    pts.sort_by(|a,b| a.0.partial_cmp(&b.0).unwrap().then(a.1.partial_cmp(&b.1).unwrap()));
+    pts.sort_by(|a,b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
     pts.dedup_by(|a,b| (a.0-b.0).abs() < 1e-5 && (a.1-b.1).abs() < 1e-5);
     pts.retain(|&(x,y)| x >= -1e-6 && y >= -1e-6 && x + var.bounds.width() <= sheet.width + 1e-6 && y + var.bounds.height() <= sheet.height + 1e-6);
     let bounds: Vec<Option<Bounds>> = forbidden.iter().map(|c| bounds_of(c)).collect();
@@ -2006,16 +2026,31 @@ struct PairGeom<'a> {
     detail: &'a RawDetail,
     hole_bounds: &'a [Option<Bounds>],
     effective_outer: &'a [SvgPoint],
+    convex_pieces: &'a [(Bounds, Vec<SvgPoint>)],
     bounds: Bounds,
     at: (f64, f64),
 }
 
 impl PairGeom<'_> {
     fn from_variant(var: &PartVariant, x: f64, y: f64) -> PairGeom<'_> {
-        PairGeom { detail: &var.detail, hole_bounds: &var.hole_bounds, effective_outer: &var.effective_outer, bounds: var.bounds, at: (x, y) }
+        PairGeom {
+            detail: &var.detail,
+            hole_bounds: &var.hole_bounds,
+            effective_outer: &var.effective_outer,
+            convex_pieces: &var.convex_pieces,
+            bounds: var.bounds,
+            at: (x, y),
+        }
     }
     fn from_placed(pl: &Placed) -> PairGeom<'_> {
-        PairGeom { detail: &pl.detail, hole_bounds: &pl.hole_bounds, effective_outer: &pl.effective_outer, bounds: pl.bounds, at: (pl.x, pl.y) }
+        PairGeom {
+            detail: &pl.detail,
+            hole_bounds: &pl.hole_bounds,
+            effective_outer: &pl.effective_outer,
+            convex_pieces: &pl.convex_pieces,
+            bounds: pl.bounds,
+            at: (pl.x, pl.y),
+        }
     }
     /// Holes of this part whose box could hold `inner` (world box), moved to
     /// the world. Only these are worth an exact containment test.
@@ -2061,7 +2096,7 @@ fn pair_valid(a: &PairGeom, b: &PairGeom, clip_factor: f64, memo: &PairMemo) -> 
     }
     // The exact check, in b's frame: a at the offset between the two, on the
     // position grid, so the verdict is a function of the key alone.
-    let q = 1.0 / clip_factor;
+    let q = 1.0 / (clip_factor * nest_clip::DEFAULT_CLIPPER_SCALE);
     let (dx, dy) = (a.at.0 - b.at.0, a.at.1 - b.at.1);
     let (kx, ky) = ((dx / q).round(), (dy / q).round());
     let on_grid = q.is_finite() && q > 0.0 && (dx - kx * q).abs() < 1e-7 && (dy - ky * q).abs() < 1e-7 && kx.abs() < 1e15 && ky.abs() < 1e15;
@@ -2076,6 +2111,30 @@ fn pair_valid(a: &PairGeom, b: &PairGeom, clip_factor: f64, memo: &PairMemo) -> 
 }
 
 fn pair_valid_exact(a: &PairGeom, b: &PairGeom, clip_factor: f64) -> bool {
+    if a.detail.children.is_empty()
+        && b.detail.children.is_empty()
+        && !a.convex_pieces.is_empty()
+        && !b.convex_pieces.is_empty()
+    {
+        let _g6 = prof::g(6);
+        let (ax, ay) = a.at;
+        let (bx, by) = b.at;
+        for (ab, ap) in a.convex_pieces {
+            for (bb, bp) in b.convex_pieces {
+                if ax + ab.max_x <= bx + bb.min_x + PLACEMENT_NOISE
+                    || bx + bb.max_x <= ax + ab.min_x + PLACEMENT_NOISE
+                    || ay + ab.max_y <= by + bb.min_y + PLACEMENT_NOISE
+                    || by + bb.max_y <= ay + ab.min_y + PLACEMENT_NOISE
+                {
+                    continue;
+                }
+                if nest_geom::convex::convex_sat_overlap_depth(ap, ax, ay, bp, bx, by, PLACEMENT_NOISE) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
     let a_eff_world = translate_points(a.effective_outer, a.at.0, a.at.1);
     let a_in_hole_of_b = !b.detail.children.is_empty()
         && bounds_of(&a_eff_world)
@@ -2217,9 +2276,6 @@ fn compact_placed(sheet: &SheetLoadInfo, placed: &mut [Placed], config: &Config,
             let bx = placed[i].x; let by = placed[i].y;
             slide_axis(sheet, placed, i, dx_pref, 0.0, config.clipper_scale, memo);
             slide_axis(sheet, placed, i, 0.0, dy_pref, config.clipper_scale, memo);
-            // try secondary order (y then x) for better packing
-            slide_axis(sheet, placed, i, 0.0, dy_pref, config.clipper_scale, memo);
-            slide_axis(sheet, placed, i, dx_pref, 0.0, config.clipper_scale, memo);
             if (placed[i].x - bx).abs() > 1e-6 || (placed[i].y - by).abs() > 1e-6 { moved = true; }
         }
         if !moved { break; }
@@ -2230,7 +2286,30 @@ fn slide_axis(sheet: &SheetLoadInfo, placed: &mut [Placed], idx: usize, ax: f64,
     if ax == 0.0 && ay == 0.0 {
         return;
     }
-    let max_step = sheet.width.max(sheet.height);
+    let max_x_step = if ax > 0.0 {
+        (sheet.width - (placed[idx].x + placed[idx].bounds.width())).max(0.0)
+    } else if ax < 0.0 {
+        placed[idx].x.max(0.0)
+    } else {
+        sheet.width
+    };
+    let max_y_step = if ay > 0.0 {
+        (sheet.height - (placed[idx].y + placed[idx].bounds.height())).max(0.0)
+    } else if ay < 0.0 {
+        placed[idx].y.max(0.0)
+    } else {
+        sheet.height
+    };
+    let max_step = if ax != 0.0 && ay != 0.0 {
+        max_x_step.min(max_y_step)
+    } else if ax != 0.0 {
+        max_x_step
+    } else {
+        max_y_step
+    };
+    if max_step <= 1e-6 {
+        return;
+    }
     let mut lo = 0.0f64;
     let mut hi = max_step;
     // find feasible upper bound quickly
@@ -2267,7 +2346,14 @@ fn can_place_at(sheet: &SheetLoadInfo, placed: &[Placed], idx: usize, x: f64, y:
     if !inside_sheet(&var.detail.outer, (x, y), sheet.width, sheet.height) {
         return false;
     }
-    let a = PairGeom { detail: &var.detail, hole_bounds: &var.hole_bounds, effective_outer: eff, bounds: var.bounds, at: (x, y) };
+    let a = PairGeom {
+        detail: &var.detail,
+        hole_bounds: &var.hole_bounds,
+        effective_outer: eff,
+        convex_pieces: &var.convex_pieces,
+        bounds: var.bounds,
+        at: (x, y),
+    };
     for (j, pl) in placed.iter().enumerate() {
         if j == idx {
             continue;
@@ -2299,12 +2385,74 @@ fn warm_nfp_cache(parts: &[ExpandedPart], cache: &NfpCache) {
     if shapes.len() * shapes.len() > 4096 {
         return;
     }
-    let pairs: Vec<(usize, usize)> = (0..shapes.len())
-        .flat_map(|a| (a..shapes.len()).map(move |b| (a, b)))
+    let quarter = |v: f64| -> Option<f64> {
+        let m = (v / 90.0).round();
+        ((v - m * 90.0).abs() < 1e-6).then_some(m * 90.0)
+    };
+    // Deduplicate canonical pairs before running in parallel, then insert sequentially
+    // in fixed order so no race between direct and mirrored/rotated NFPs is possible.
+    let mut base_seen = std::collections::HashSet::new();
+    let mut base_jobs: Vec<(Nfp, Nfp)> = Vec::new();
+    for a in 0..shapes.len() {
+        for b in a..shapes.len() {
+            let (na, ra) = shapes[a];
+            let (nb, rb) = shapes[b];
+            if let (Some(qa), Some(qb)) = (quarter(ra), quarter(rb)) {
+                let a0 = rotated_normalized(na, -qa);
+                let bt = rotated_normalized(nb, -qa);
+                let ka = shape_sig(&a0);
+                let kb = shape_sig(&bt);
+                let t = qb - qa;
+                let b0 = rotated_normalized(&bt, -t);
+                let a_neg = rotated_normalized(&a0, -t);
+                let krev = (shape_sig(&b0), shape_sig(&a_neg));
+                if !base_seen.contains(&(ka, kb)) && !base_seen.contains(&krev) {
+                    base_seen.insert((ka, kb));
+                    base_seen.insert(krev);
+                    base_jobs.push((a0, bt));
+                }
+            } else {
+                let ka = shape_sig(na);
+                let kb = shape_sig(nb);
+                if !base_seen.contains(&(ka, kb)) && !base_seen.contains(&(kb, ka)) {
+                    base_seen.insert((ka, kb));
+                    base_seen.insert((kb, ka));
+                    base_jobs.push((na.clone(), nb.clone()));
+                }
+            }
+        }
+    }
+    let computed_bases: Vec<(Nfp, Nfp, Option<Vec<Nfp>>)> = base_jobs
+        .into_par_iter()
+        .map(|(a, b)| {
+            let res = outer_nfp(&a, &b);
+            (a, b, res)
+        })
         .collect();
-    pairs.par_iter().for_each(|&(a, b)| {
-        cache.get_rot(shapes[a].0, shapes[b].0, false, shapes[a].1, shapes[b].1);
-    });
+    {
+        let mut map = cache.0.write().unwrap();
+        for (a, b, res) in computed_bases {
+            let key = nfp_key(&a, &b, false);
+            let rev_key = nfp_key(&b, &a, false);
+            if let Some(nfps) = res {
+                let mirrored: Vec<Nfp> = nfps
+                    .iter()
+                    .map(|n| Nfp::new(n.points.iter().map(|p| SvgPoint::new(-p.x, -p.y)).collect()))
+                    .collect();
+                map.entry(key).or_insert_with(|| Some(Arc::new(nfps)));
+                map.entry(rev_key).or_insert_with(|| Some(Arc::new(mirrored)));
+            } else {
+                map.entry(key).or_insert(None);
+            }
+        }
+    }
+    // Pre-populate all rotated pairs deterministically as well.
+    let pairs: Vec<(usize, usize)> = (0..shapes.len())
+        .flat_map(|a| (0..shapes.len()).map(move |b| (a, b)))
+        .collect();
+    for &(a, b) in &pairs {
+        let _ = cache.get_rot(shapes[a].0, shapes[b].0, false, shapes[a].1, shapes[b].1);
+    }
 }
 
 pub(crate) mod prof {

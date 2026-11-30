@@ -67,6 +67,15 @@ pub struct Config {
     /// `DeepNestLib Placement/Reinsertion.cs`). 0 disables the pass.
     #[serde(default = "default_reinsertion_passes")]
     pub reinsertion_passes: u32,
+    /// Deterministic PRNG seed (`-s` / `--rng-seed`).
+    #[serde(default)]
+    pub seed: u64,
+    /// Iteration budget (`--max-iterations`).
+    #[serde(default = "default_max_iterations")]
+    pub max_iterations: u64,
+    /// Optional soft wall-clock limit in ms (returns best valid layout found so far).
+    #[serde(default)]
+    pub time_limit_ms: Option<u64>,
     /// Set to stop a running nest: it returns [`NestError::Cancelled`] soon after.
     #[serde(skip)]
     pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
@@ -74,6 +83,10 @@ pub struct Config {
 
 fn default_reinsertion_passes() -> u32 {
     3
+}
+
+fn default_max_iterations() -> u64 {
+    300
 }
 
 impl Default for Config {
@@ -93,6 +106,9 @@ impl Default for Config {
             generations: 1,
             blowup: 50.0,
             reinsertion_passes: default_reinsertion_passes(),
+            seed: 0,
+            max_iterations: default_max_iterations(),
+            time_limit_ms: None,
             cancel: None,
         }
     }
@@ -242,7 +258,10 @@ pub struct Stats {
 
 pub mod engine;
 pub mod geom;
+pub mod simplify_outer;
+pub mod strip;
 pub use engine::{CatalogueBuilder, ResolvedCatalogue, rectangle_detail};
+pub use strip::{nest_strip, StripItem, StripPlacement, StripResult};
 mod svgnest;
 mod fill;
 pub use fill::fill_sheet;

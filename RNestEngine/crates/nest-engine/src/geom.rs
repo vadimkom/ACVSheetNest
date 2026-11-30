@@ -25,9 +25,63 @@ pub fn bounds_of(points: &[SvgPoint]) -> Option<Bounds> {
 }
 
 pub fn rotate_point(p: SvgPoint, angle_deg: f64) -> SvgPoint {
+    let norm = angle_deg.rem_euclid(360.0);
+    if norm < 1e-9 || (360.0 - norm).abs() < 1e-9 {
+        return p;
+    }
+    if (norm - 90.0).abs() < 1e-9 {
+        return SvgPoint { x: -p.y, y: p.x, exact: p.exact };
+    }
+    if (norm - 180.0).abs() < 1e-9 {
+        return SvgPoint { x: -p.x, y: -p.y, exact: p.exact };
+    }
+    if (norm - 270.0).abs() < 1e-9 {
+        return SvgPoint { x: p.y, y: -p.x, exact: p.exact };
+    }
     let a = angle_deg.to_radians();
     let (s, c) = a.sin_cos();
     SvgPoint { x: p.x * c - p.y * s, y: p.x * s + p.y * c, exact: p.exact }
+}
+
+/// Signed area in standard mathematical orientation (> 0 means CCW).
+pub fn signed_area_ccw(points: &[SvgPoint]) -> f64 {
+    if points.len() < 3 {
+        return 0.0;
+    }
+    let n = points.len();
+    let mut sum = 0.0;
+    for i in 0..n {
+        let a = points[i];
+        let b = points[(i + 1) % n];
+        sum += a.x * b.y - b.x * a.y;
+    }
+    0.5 * sum
+}
+
+/// Remove consecutive duplicate / closing vertices and orient the contour CCW.
+pub fn ensure_ccw(points: &[SvgPoint]) -> Vec<SvgPoint> {
+    let mut out: Vec<SvgPoint> = Vec::with_capacity(points.len());
+    for &p in points {
+        if let Some(&last) = out.last() {
+            if (p.x - last.x).hypot(p.y - last.y) < 1e-9 {
+                continue;
+            }
+        }
+        out.push(p);
+    }
+    while out.len() > 1 {
+        let first = out[0];
+        let last = out[out.len() - 1];
+        if (first.x - last.x).hypot(first.y - last.y) < 1e-9 {
+            out.pop();
+        } else {
+            break;
+        }
+    }
+    if out.len() >= 3 && signed_area_ccw(&out) < 0.0 {
+        out.reverse();
+    }
+    out
 }
 
 pub fn rotate_points(points: &[SvgPoint], angle_deg: f64) -> Vec<SvgPoint> {
@@ -75,32 +129,17 @@ pub fn point_inside(poly: &[SvgPoint], p: SvgPoint) -> Option<bool> {
     point_in_polygon(p, poly, (0.0, 0.0))
 }
 
-fn segments_intersect(a1: SvgPoint, a2: SvgPoint, b1: SvgPoint, b2: SvgPoint) -> bool {
-    // Proper intersection or endpoint-on-segment (boundary contact treated as overlap for nesting safety)
-    fn orient(a: SvgPoint, b: SvgPoint, c: SvgPoint) -> f64 { (b.x - a.x)*(c.y - a.y) - (b.y - a.y)*(c.x - a.x) }
-    fn on_seg(a: SvgPoint, b: SvgPoint, c: SvgPoint) -> bool {
-        b.x >= a.x.min(c.x)-1e-9 && b.x <= a.x.max(c.x)+1e-9 && b.y >= a.y.min(c.y)-1e-9 && b.y <= a.y.max(c.y)+1e-9
-    }
-    let o1 = orient(a1,a2,b1); let o2 = orient(a1,a2,b2); let o3 = orient(b1,b2,a1); let o4 = orient(b1,b2,a2);
-    let s = |v: f64| if v.abs() < 1e-9 { 0.0 } else { v.signum() };
-    if s(o1)!=0.0 && s(o2)!=0.0 && s(o3)!=0.0 && s(o4)!=0.0 {
-        return s(o1)!=s(o2) && s(o3)!=s(o4);
-    }
-    if s(o1)==0.0 && on_seg(a1,b1,a2) { return true; }
-    if s(o2)==0.0 && on_seg(a1,b2,a2) { return true; }
-    if s(o3)==0.0 && on_seg(b1,a1,b2) { return true; }
-    if s(o4)==0.0 && on_seg(b1,a2,b2) { return true; }
-    false
-}
-
-/// True if two simple polygons overlap in area or touch along boundary (treated as collision for spacing=0 safety
-/// except we allow exact boundary? nesting usually requires spacing; we treat boundary as non-colliding by epsilon).
+/// True if two simple polygons overlap in area (boundary touching allowed).
 pub fn polygons_overlap(a: &[SvgPoint], b: &[SvgPoint]) -> bool {
     if a.len() < 3 || b.len() < 3 { return false; }
     // Edge crossings. Two edges can cross only inside both polygons' boxes, so
     // only the edges that reach the other polygon's box are paired up: between
     // neighbours that is a handful out of hundreds.
     if let (Some(ab), Some(bb)) = (bounds_of(a), bounds_of(b)) {
+        if ab.max_x <= bb.min_x + 1e-9 || bb.max_x <= ab.min_x + 1e-9
+            || ab.max_y <= bb.min_y + 1e-9 || bb.max_y <= ab.min_y + 1e-9 {
+            return false;
+        }
         const EPS: f64 = 1e-6;
         let reaching = |poly: &[SvgPoint], other: &Bounds| -> Vec<(SvgPoint, SvgPoint)> {
             (0..poly.len())
@@ -126,9 +165,39 @@ pub fn polygons_overlap(a: &[SvgPoint], b: &[SvgPoint]) -> bool {
             }
         }
     }
-    // containment (vertex strictly inside)
-    if matches!(point_inside(a, b[0]), Some(true)) { return true; }
-    if matches!(point_inside(b, a[0]), Some(true)) { return true; }
+    // Check vertices, edge midpoints, and inward probes so containment or identical contours cannot slip through.
+    let any_probe_inside = |src: &[SvgPoint], target: &[SvgPoint]| -> bool {
+        let orient_sign = if signed_area_ccw(src) >= 0.0 { 1.0 } else { -1.0 };
+        for i in 0..src.len() {
+            let p = src[i];
+            let q = src[(i + 1) % src.len()];
+            if matches!(point_inside(target, p), Some(true)) {
+                return true;
+            }
+            let mid = SvgPoint::new((p.x + q.x) * 0.5, (p.y + q.y) * 0.5);
+            if matches!(point_inside(target, mid), Some(true)) {
+                return true;
+            }
+            let dx = q.x - p.x;
+            let dy = q.y - p.y;
+            let len = dx.hypot(dy);
+            if len > 1e-6 {
+                let step = (len * 0.05).min(1e-3);
+                let nx = (-dy / len) * orient_sign;
+                let ny = (dx / len) * orient_sign;
+                let inward = SvgPoint::new(mid.x + nx * step, mid.y + ny * step);
+                if matches!(point_inside(src, inward), Some(true))
+                    && matches!(point_inside(target, inward), Some(true))
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+    if any_probe_inside(b, a) || any_probe_inside(a, b) {
+        return true;
+    }
     false
 }
 
@@ -205,7 +274,7 @@ pub fn placements_too_close(
         let mut holes: Vec<Vec<SvgPoint>> = grown_holes.to_vec();
         holes.extend(other_holes.iter().cloned());
         let pieces = if holes.is_empty() { inter } else { nest_clip::difference_paths_at_scale(&inter, &holes, clip_factor) };
-        pieces.iter().any(|p| bites_deeper_than(p, sliver))
+        pieces.iter().any(|p| bites_deeper_than_at_scale(p, sliver, clip_factor))
     };
 
     if clearance > 0.0 {
@@ -223,6 +292,10 @@ pub fn placements_too_close(
 /// gets — the diameter of the largest circle that fits inside it). Port of
 /// `PlacementCollision.BitesDeeperThan`.
 pub fn bites_deeper_than(piece: &[SvgPoint], limit: f64) -> bool {
+    bites_deeper_than_at_scale(piece, limit, 1.0)
+}
+
+pub fn bites_deeper_than_at_scale(piece: &[SvgPoint], limit: f64, clip_factor: f64) -> bool {
     if piece.len() < 3 { return false; }
     let area = nest_geom::polygon_area(piece).abs();
     if area <= 0.0 { return false; }
@@ -236,17 +309,18 @@ pub fn bites_deeper_than(piece: &[SvgPoint], limit: f64) -> bool {
     let ratio = 2.0 * area / perimeter; // 2A/P brackets the inscribed diameter in [ratio, 2*ratio]
     if ratio > limit { return true; }
     if 2.0 * ratio <= limit { return false; }
-    inscribed_diameter(piece, limit) > limit
+    inscribed_diameter(piece, limit, clip_factor) > limit
 }
 
 /// Diameter of the largest circle that fits inside the piece, found by
 /// shrinking it until nothing is left (port of `PlacementCollision.InscribedDiameter`).
-fn inscribed_diameter(piece: &[SvgPoint], limit: f64) -> f64 {
+fn inscribed_diameter(piece: &[SvgPoint], limit: f64, clip_factor: f64) -> f64 {
+    let eff_factor = clip_factor.max(10.0 / limit.max(1e-6)).min(1e5);
     let mut lo = 0.0f64;
     let mut hi = limit; // radius; a diameter past 2*hi was already settled by the bounds
     for _ in 0..8 {
         let mid = (lo + hi) / 2.0;
-        let shrunk = nest_clip::inflate_paths(&[piece.to_vec()], -mid);
+        let shrunk = nest_clip::inflate_paths_at_scale(&[piece.to_vec()], -mid, eff_factor);
         let nonempty = shrunk.iter().any(|p| p.len() >= 3 && nest_geom::polygon_area(p).abs() > 0.0);
         if nonempty { lo = mid; } else { hi = mid; }
     }

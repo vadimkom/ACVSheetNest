@@ -264,6 +264,7 @@ pub fn no_fit_polygon(a: &Nfp, b: &Nfp, inside: bool, search_edges: bool) -> Opt
         search_start_point(&mut a, &b, inside, &[])
     };
 
+    let a_edges = EdgeIndex::new(&a);
     let mut nfp_list: Vec<Vec<SvgPoint>> = Vec::new();
 
     while let Some(sp) = startpoint {
@@ -390,7 +391,6 @@ pub fn no_fit_polygon(a: &Nfp, b: &Nfp, inside: bool, search_edges: bool) -> Opt
             // immediate intersection. For now just check them all
             let mut translate: Option<NVector> = None;
             let mut maxd = 0.0f64;
-            let a_edges = EdgeIndex::new(&a);
 
             for v in &vectors {
                 if v.x == 0.0 && v.y == 0.0 {
@@ -535,10 +535,12 @@ fn remove_collinear_points(points: Vec<SvgPoint>) -> Vec<SvgPoint> {
         let p = points[previous];
         let q = points[i];
         let r = points[next];
+        let l1 = (q.x - p.x).hypot(q.y - p.y);
+        let l2 = (r.x - q.x).hypot(r.y - q.y);
         let cross = ((q.x - p.x) * (r.y - q.y)) - ((q.y - p.y) * (r.x - q.x));
         let forward_dot = ((q.x - p.x) * (r.x - q.x)) + ((q.y - p.y) * (r.y - q.y));
 
-        if almost_equal(cross, 0.0) && forward_dot >= 0.0 {
+        if cross.abs() <= TOL * (l1 * l2).max(1.0) && forward_dot >= 0.0 {
             points.remove(i);
             i = i.saturating_sub(1);
         } else {
@@ -760,14 +762,21 @@ impl EdgeIndex {
 fn slide_distance_within(a: &EdgeIndex, b: &Poly, direction: &NVector) -> Option<f64> {
     const PAD: f64 = 1e-3;
     let b_offset = b.offset;
-    let b = b.closed();
+    let bn = b.len();
+    if bn < 2 {
+        return None;
+    }
 
     let mut distance: Option<f64> = None;
     let dir = normalize_vector(SvgPoint::new(direction.x, direction.y));
+    if dir.x == 0.0 && dir.y == 0.0 {
+        return None;
+    }
 
-    for i in 0..b.len() - 1 {
+    for i in 0..bn {
+        let next_i = if i + 1 == bn { 0 } else { i + 1 };
         let b_current = SvgPoint::new(b.x(i) + b_offset.0, b.y(i) + b_offset.1);
-        let b_next = SvgPoint::new(b.x(i + 1) + b_offset.0, b.y(i + 1) + b_offset.1);
+        let b_next = SvgPoint::new(b.x(next_i) + b_offset.0, b.y(next_i) + b_offset.1);
         if almost_equal(b_current.x, b_next.x) && almost_equal(b_current.y, b_next.y) {
             continue; // ignore extremely small lines
         }
@@ -845,11 +854,15 @@ fn polygon_projection_distance(a: &Poly, b: &Poly, direction: SvgPoint) -> Optio
 /// length (a leftover from porting); svg-nest uses full precision, and so does this
 /// port.
 fn normalize_vector(v: SvgPoint) -> SvgPoint {
-    if almost_equal((v.x * v.x) + (v.y * v.y), 1.0) {
+    let len2 = (v.x * v.x) + (v.y * v.y);
+    if len2 <= 1e-24 {
+        return SvgPoint::new(0.0, 0.0);
+    }
+    if almost_equal(len2, 1.0) {
         return v; // given vector was already a unit vector
     }
 
-    let len = ((v.x * v.x) + (v.y * v.y)).sqrt();
+    let len = len2.sqrt();
     let inverse = 1.0 / len;
 
     SvgPoint::new(v.x * inverse, v.y * inverse)
@@ -1172,6 +1185,8 @@ fn intersect(a: &Poly, b: &Poly) -> bool {
 
     let a = a.slice0();
     let b = b.slice0();
+    let a_points = a.svg_points();
+    let b_points = b.svg_points();
 
     for i in 0..a.len() - 1 {
         for j in 0..b.len() - 1 {
@@ -1231,9 +1246,6 @@ fn intersect(a: &Poly, b: &Poly) -> bool {
 
             let a3 = SvgPoint::new(a.x(nextaindex) + a_offsetx, a.y(nextaindex) + a_offsety);
             let b3 = SvgPoint::new(b.x(nextbindex) + b_offsetx, b.y(nextbindex) + b_offsety);
-
-            let a_points = a.svg_points();
-            let b_points = b.svg_points();
 
             if on_segment(a1, a2, b1) || (almost_equal(a1.x, b1.x) && almost_equal(a1.y, b1.y)) {
                 // if a point is on a segment, it could intersect or it could not. Check
