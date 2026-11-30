@@ -11,7 +11,10 @@ use crate::geom::{
 };
 use crate::simplify_outer::simplify_outer_conservative;
 use crate::{Config, NestError};
-use nest_geom::convex::{convex_decompose, convex_minkowski_sum, convex_sat_overlap_depth, signed_area_ccw};
+use nest_geom::convex::{
+    convex_decompose, convex_hull_ccw, convex_minkowski_sum, convex_sat_overlap_depth,
+    min_area_obb_angle_deg, signed_area_ccw,
+};
 use nest_geom::SvgPoint;
 use nest_nfp::{no_fit_polygon, Nfp};
 use rayon::prelude::*;
@@ -45,47 +48,49 @@ pub struct StripResult {
 }
 
 #[derive(Clone)]
-struct NfpPoly {
-    points: Vec<SvgPoint>,
-    bounds: Bounds,
+pub(crate) struct NfpPoly {
+    pub(crate) points: Vec<SvgPoint>,
+    pub(crate) bounds: Bounds,
 }
 
 #[derive(Clone)]
-struct StripVariant {
-    shape_id: usize,
-    rotation: f64,
+pub(crate) struct StripVariant {
+    pub(crate) shape_id: usize,
+    pub(crate) rotation: f64,
     /// Offset of `work_rotated`'s bbox min corner relative to `(0, 0)` after rotating `orig_ccw`.
     /// Placement at `(x, y)` gives `translation = [x - rot_min.0, y - rot_min.1]`.
-    rot_min: (f64, f64),
-    orig_local: Vec<SvgPoint>,
-    work_local: Vec<SvgPoint>,
-    convex_pieces: Vec<(Bounds, Vec<SvgPoint>)>,
-    w: f64,
-    h: f64,
-    orig_area: f64,
-    is_convex: bool,
+    pub(crate) rot_min: (f64, f64),
+    pub(crate) orig_local: Vec<SvgPoint>,
+    pub(crate) work_local: Vec<SvgPoint>,
+    pub(crate) convex_pieces: Vec<(Bounds, Vec<SvgPoint>)>,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+    pub(crate) orig_area: f64,
+    pub(crate) is_convex: bool,
 }
 
-struct StripPartType {
-    item_id: usize,
-    demand: u32,
-    area: f64,
-    variants: Vec<StripVariant>,
+pub(crate) struct StripPartType {
+    pub(crate) item_id: usize,
+    pub(crate) demand: u32,
+    pub(crate) area: f64,
+    pub(crate) has_free_angles: bool,
+    pub(crate) obb_angle: f64,
+    pub(crate) variants: Vec<StripVariant>,
 }
 
 #[derive(Clone)]
-struct PlacedPart {
-    type_idx: usize,
-    var_idx: usize,
-    shape_id: usize,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
+pub(crate) struct PlacedPart {
+    pub(crate) type_idx: usize,
+    pub(crate) var_idx: usize,
+    pub(crate) shape_id: usize,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ScoreMode {
+pub(crate) enum ScoreMode {
     MinMaxX,
     LeftMost,
     RightEdge,
@@ -93,12 +98,12 @@ enum ScoreMode {
 }
 
 /// Deterministic PRNG (`xorshift64*`).
-struct Rng(u64);
+pub(crate) struct Rng(u64);
 impl Rng {
-    fn new(seed: u64) -> Self {
+    pub(crate) fn new(seed: u64) -> Self {
         Self(seed.wrapping_add(0x9E37_79B9_7F4A_7C15) | 1)
     }
-    fn next_u64(&mut self) -> u64 {
+    pub(crate) fn next_u64(&mut self) -> u64 {
         let mut x = self.0;
         x ^= x >> 12;
         x ^= x << 25;
@@ -106,14 +111,17 @@ impl Rng {
         self.0 = x;
         x.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }
-    fn below(&mut self, n: usize) -> usize {
+    pub(crate) fn next_f64(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
+    }
+    pub(crate) fn below(&mut self, n: usize) -> usize {
         if n == 0 {
             0
         } else {
             (self.next_u64() % n as u64) as usize
         }
     }
-    fn shuffle<T>(&mut self, slice: &mut [T]) {
+    pub(crate) fn shuffle<T>(&mut self, slice: &mut [T]) {
         for i in (1..slice.len()).rev() {
             let j = self.below(i + 1);
             slice.swap(i, j);
@@ -123,7 +131,7 @@ impl Rng {
 
 /// Canonical NFP cache: only `a <= b` is computed; `(b, a)` is derived by negating `NFP(a, b)`
 /// (already exact in our `[0, w] × [0, h]` normalization).
-struct StripNfpCache {
+pub(crate) struct StripNfpCache {
     variants: Vec<StripVariant>,
     n: usize,
     /// Indexed by `tri_index(lo, hi)` for `lo <= hi`.
@@ -151,7 +159,7 @@ impl StripNfpCache {
     }
 
     fn warm(&self) {
-        if self.n > 64 {
+        if self.n > 80 {
             return;
         }
         let pairs: Vec<(usize, usize)> = (0..self.n)
@@ -170,7 +178,7 @@ impl StripNfpCache {
         }
     }
 
-    fn get(&self, a: usize, b: usize) -> Arc<Vec<NfpPoly>> {
+    pub(crate) fn get(&self, a: usize, b: usize) -> Arc<Vec<NfpPoly>> {
         if a <= b {
             let idx = self.tri_index(a, b);
             self.canonical[idx]
@@ -278,13 +286,35 @@ fn compute_outer_nfp(a: &StripVariant, b: &StripVariant) -> Vec<NfpPoly> {
     vec![NfpPoly { points: box_pts, bounds }]
 }
 
-fn canonical_free_angles(poly: &[SvgPoint], max_iter: u64, num_types: usize) -> Vec<f64> {
+fn canonical_free_angles(poly: &[SvgPoint], max_iter: u64, num_types: usize) -> (Vec<f64>, f64) {
     let mut angles = vec![0.0, 90.0, 180.0, 270.0];
-    // Add alignments of the 4 longest edges (and their perpendiculars).
-    let mut edges: Vec<(f64, f64)> = (0..poly.len())
+    let obb_ang = min_area_obb_angle_deg(poly);
+    let near = |a: f64, b: f64, tol: f64| -> bool {
+        let d = (a - b).rem_euclid(360.0);
+        d.min(360.0 - d) <= tol
+    };
+    let push_rot_group = |angles: &mut Vec<f64>, base: f64, tol: f64, cap: usize| {
+        for shift in [0.0, 90.0, 180.0, 270.0] {
+            if angles.len() >= cap {
+                break;
+            }
+            let a = (base + shift).rem_euclid(360.0);
+            if angles.iter().all(|&x| !near(x, a, tol)) {
+                angles.push(a);
+            }
+        }
+    };
+    let cap = if num_types <= 3 { 12 } else { 8 };
+    if !near(obb_ang, 0.0, 1.5) && !near(obb_ang, 90.0, 1.5) {
+        push_rot_group(&mut angles, obb_ang, 1.5, cap);
+    }
+
+    // Align the 2 longest convex-hull edges (+ 180 deg turns).
+    let hull = convex_hull_ccw(poly);
+    let mut edges: Vec<(f64, f64)> = (0..hull.len())
         .map(|i| {
-            let a = poly[i];
-            let b = poly[(i + 1) % poly.len()];
+            let a = hull[i];
+            let b = hull[(i + 1) % hull.len()];
             let dx = b.x - a.x;
             let dy = b.y - a.y;
             let len = dx.hypot(dy);
@@ -293,34 +323,41 @@ fn canonical_free_angles(poly: &[SvgPoint], max_iter: u64, num_types: usize) -> 
         })
         .collect();
     edges.sort_by(|a, b| b.0.total_cmp(&a.0));
-    for &(len, ang) in edges.iter().take(4) {
-        if len <= 1e-6 {
+    for &(len, ang) in edges.iter().take(2) {
+        if len <= 1e-6 || angles.len() >= cap {
             continue;
         }
-        for shift in [0.0, 90.0, 180.0, 270.0] {
+        for shift in [0.0, 180.0] {
+            if angles.len() >= cap {
+                break;
+            }
             let a = (ang + shift).rem_euclid(360.0);
-            if angles.iter().all(|&x| {
-                let d = (x - a).abs();
-                d.min(360.0 - d) > 0.5
-            }) {
+            if angles.iter().all(|&x| !near(x, a, 2.0)) {
                 angles.push(a);
             }
         }
     }
-    if max_iter >= 200 && num_types <= 6 {
-        let step = if poly.len() <= 120 { 15.0 } else { 30.0 };
-        let mut a = 0.0;
-        while a < 360.0 - 1e-6 {
-            if angles.iter().all(|&x| {
-                let d = (x - a).abs();
-                d.min(360.0 - d) > 1.0
-            }) {
-                angles.push(a);
+
+    // Add coarse grid only for low-vertex parts (skip heavy curves when num_types >= 4).
+    if poly.len() <= 80 && max_iter >= 200 {
+        let step = if num_types <= 3 {
+            Some(30.0)
+        } else if num_types <= 6 {
+            Some(45.0)
+        } else {
+            None
+        };
+        if let Some(step) = step {
+            let mut a = 0.0;
+            while a < 360.0 - 1e-6 && angles.len() < cap {
+                if angles.iter().all(|&x| !near(x, a, 2.0)) {
+                    angles.push(a);
+                }
+                a += step;
             }
-            a += step;
         }
     }
-    angles
+    (angles, obb_ang)
 }
 
 fn same_geom(a: &[SvgPoint], b: &[SvgPoint]) -> bool {
@@ -352,9 +389,12 @@ fn build_types(strip_height: f64, items: &[StripItem], config: &Config) -> (Vec<
             continue;
         }
         let orig_area = signed_area_ccw(&orig_ccw).abs();
-        let rots: Vec<f64> = match &item.allowed_orientations {
-            Some(v) if !v.is_empty() => v.clone(),
-            _ => canonical_free_angles(&orig_ccw, config.max_iterations, num_types),
+        let (rots, has_free_angles, obb_angle) = match &item.allowed_orientations {
+            Some(v) if !v.is_empty() => (v.clone(), false, 0.0),
+            _ => {
+                let (r, obb) = canonical_free_angles(&orig_ccw, config.max_iterations, num_types);
+                (r, true, obb)
+            }
         };
 
         let mut variants: Vec<StripVariant> = Vec::new();
@@ -450,6 +490,8 @@ fn build_types(strip_height: f64, items: &[StripItem], config: &Config) -> (Vec<
                 item_id: item.id,
                 demand: item.demand,
                 area: orig_area,
+                has_free_angles,
+                obb_angle,
                 variants,
             });
         }
@@ -493,7 +535,7 @@ fn point_strictly_in_poly(poly: &[SvgPoint], x: f64, y: f64, eps: f64) -> bool {
     true
 }
 
-fn pair_valid_fast(a: &StripVariant, ax: f64, ay: f64, b: &StripVariant, bx: f64, by: f64) -> bool {
+pub(crate) fn pair_valid_fast(a: &StripVariant, ax: f64, ay: f64, b: &StripVariant, bx: f64, by: f64) -> bool {
     if ax + a.w <= bx + PLACEMENT_NOISE
         || bx + b.w <= ax + PLACEMENT_NOISE
         || ay + a.h <= by + PLACEMENT_NOISE
@@ -531,7 +573,7 @@ fn pair_valid_fast(a: &StripVariant, ax: f64, ay: f64, b: &StripVariant, bx: f64
     )
 }
 
-fn is_valid_strip_pos(
+pub(crate) fn is_valid_strip_pos(
     var: &StripVariant,
     x: f64,
     y: f64,
@@ -761,9 +803,10 @@ fn try_place_variant(
     None
 }
 
-fn place_part_strip(
+pub(crate) fn place_part_strip(
     type_idx: usize,
     force_var: Option<usize>,
+    allowed_vars: Option<&[usize]>,
     strip_height: f64,
     placed: &[PlacedPart],
     cur_max_x: f64,
@@ -787,7 +830,12 @@ fn place_part_strip(
         });
     }
     let mut best: Option<((i64, i64, i64), usize, f64, f64)> = None;
-    for (vi, var) in pt.variants.iter().enumerate() {
+    let iter_indices: Vec<usize> = match allowed_vars {
+        Some(list) if !list.is_empty() => list.to_vec(),
+        _ => (0..pt.variants.len()).collect(),
+    };
+    for vi in iter_indices {
+        let var = &pt.variants[vi];
         if let Some((sc, x, y)) = try_place_variant(var, strip_height, placed, None, cur_max_x, mode, cache, types, large_mode) {
             if best.is_none_or(|b| sc < b.0) {
                 best = Some((sc, vi, x, y));
@@ -861,7 +909,7 @@ fn slide_part(
     }
 }
 
-fn compact_strip(placed: &mut [PlacedPart], strip_height: f64, types: &[StripPartType], passes: usize) {
+pub(crate) fn compact_strip(placed: &mut [PlacedPart], strip_height: f64, types: &[StripPartType], passes: usize) {
     let n = placed.len();
     if n <= 1 {
         if let Some(p) = placed.first_mut() {
@@ -886,7 +934,7 @@ fn compact_strip(placed: &mut [PlacedPart], strip_height: f64, types: &[StripPar
     }
 }
 
-fn strip_width_of(placed: &[PlacedPart]) -> f64 {
+pub(crate) fn strip_width_of(placed: &[PlacedPart]) -> f64 {
     placed.iter().map(|p| p.x + p.w).fold(0.0, f64::max)
 }
 
@@ -929,6 +977,7 @@ fn reinsert_strip(
             if let Some(cand) = place_part_strip(
                 old.type_idx,
                 None,
+                None,
                 strip_height,
                 &others,
                 others_max_x,
@@ -953,6 +1002,7 @@ fn reinsert_strip(
 
 fn run_attempt(
     gene: &[(usize, Option<usize>)],
+    allowed_sets: Option<&[Vec<usize>]>,
     strip_height: f64,
     mode: ScoreMode,
     cache: &StripNfpCache,
@@ -963,9 +1013,11 @@ fn run_attempt(
     let mut placed: Vec<PlacedPart> = Vec::with_capacity(gene.len());
     let mut cur_max_x = 0.0f64;
     for &(type_idx, force_var) in gene {
+        let mask = allowed_sets.map(|s| s[type_idx].as_slice());
         if let Some(p) = place_part_strip(
             type_idx,
             force_var,
+            mask,
             strip_height,
             &placed,
             cur_max_x,
@@ -1033,7 +1085,7 @@ fn verify_and_build_result(
 }
 
 /// Validates that no two original contours overlap strictly (`> 1e-3`).
-fn orig_layout_valid(placed: &[PlacedPart], types: &[StripPartType]) -> bool {
+pub(crate) fn orig_layout_valid(placed: &[PlacedPart], types: &[StripPartType]) -> bool {
     let worlds: Vec<(Bounds, Vec<SvgPoint>)> = placed
         .iter()
         .filter_map(|pl| {
@@ -1254,7 +1306,7 @@ pub fn nest_strip(
         }
         let results: Vec<(f64, Vec<PlacedPart>)> = chunk
             .par_iter()
-            .map(|(gene, mode)| run_attempt(gene, strip_height, *mode, &cache, &types, compact_passes, large_mode))
+            .map(|(gene, mode)| run_attempt(gene, None, strip_height, *mode, &cache, &types, compact_passes, large_mode))
             .collect();
 
         for ((gene, mode), (w, placed)) in chunk.iter().zip(results) {
@@ -1265,6 +1317,84 @@ pub fn nest_strip(
                 let dens = (total_area / (w.max(1e-9) * strip_height)).clamp(0.0, 1.0);
                 on_progress(w, dens);
                 best = Some((w, placed, gene.clone(), *mode));
+            }
+        }
+    }
+
+    // Restricted axial-only and OBB-only attempts for free-rotation jobs.
+    if types.iter().any(|t| t.has_free_angles) && deadline.is_none_or(|d| Instant::now() < d) {
+        let near = |a: f64, b: f64| -> bool {
+            let d = (a - b).rem_euclid(360.0);
+            d.min(360.0 - d) <= 1.5
+        };
+        let build_sets = |use_obb: bool| -> Vec<Vec<usize>> {
+            types
+                .iter()
+                .map(|t| {
+                    if !t.has_free_angles {
+                        return (0..t.variants.len()).collect();
+                    }
+                    let base = if use_obb { t.obb_angle } else { 0.0 };
+                    let v: Vec<usize> = t
+                        .variants
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, var)| {
+                            [0.0, 90.0, 180.0, 270.0]
+                                .iter()
+                                .any(|&s| near(var.rotation, base + s))
+                        })
+                        .map(|(i, _)| i)
+                        .collect();
+                    if v.is_empty() { (0..t.variants.len()).collect() } else { v }
+                })
+                .collect()
+        };
+        let axial_sets = build_sets(false);
+        let obb_sets = build_sets(true);
+        let mut restricted = Vec::new();
+        for order in sort_orders.iter().take(2) {
+            let g: Vec<(usize, Option<usize>)> = order.iter().map(|&t| (t, None)).collect();
+            for mode in [ScoreMode::MinMaxX, ScoreMode::LeftMost] {
+                restricted.push((g.clone(), mode, &axial_sets));
+                if obb_sets != axial_sets {
+                    restricted.push((g.clone(), mode, &obb_sets));
+                }
+            }
+        }
+        let results: Vec<(f64, Vec<PlacedPart>)> = restricted
+            .par_iter()
+            .map(|(gene, mode, sets)| {
+                run_attempt(gene, Some(sets.as_slice()), strip_height, *mode, &cache, &types, compact_passes, large_mode)
+            })
+            .collect();
+        for ((gene, mode, _), (w, placed)) in restricted.into_iter().zip(results) {
+            if placed.len() == n_parts && best.as_ref().is_none_or(|b| w < b.0 - 1e-6) {
+                let dens = (total_area / (w.max(1e-9) * strip_height)).clamp(0.0, 1.0);
+                on_progress(w, dens);
+                best = Some((w, placed, gene, mode));
+            }
+        }
+    }
+
+    // Regular 180-degree pair/row tiling & near-rectangular skyline candidates.
+    if deadline.is_none_or(|d| Instant::now() < d) {
+        if let Some((w, placed)) = crate::rows::try_skyline_strip(strip_height, &types, &cache, large_mode) {
+            if placed.len() == n_parts && best.as_ref().is_none_or(|b| w < b.0 - 1e-6) {
+                let dens = (total_area / (w.max(1e-9) * strip_height)).clamp(0.0, 1.0);
+                on_progress(w, dens);
+                let g = sort_orders[0].iter().map(|&t| (t, None)).collect();
+                best = Some((w, placed, g, ScoreMode::MinMaxX));
+            }
+        }
+        if !draft && deadline.is_none_or(|d| Instant::now() < d) {
+            for (w, placed) in crate::rows::try_rows_strip(strip_height, &types, &cache, large_mode, deadline) {
+                if placed.len() == n_parts && best.as_ref().is_none_or(|b| w < b.0 - 1e-6) {
+                    let dens = (total_area / (w.max(1e-9) * strip_height)).clamp(0.0, 1.0);
+                    on_progress(w, dens);
+                    let g = sort_orders[0].iter().map(|&t| (t, None)).collect();
+                    best = Some((w, placed, g, ScoreMode::MinMaxX));
+                }
             }
         }
     }
@@ -1323,7 +1453,7 @@ pub fn nest_strip(
             }
             let results: Vec<(f64, Vec<PlacedPart>)> = chunk
                 .par_iter()
-                .map(|(gene, mode)| run_attempt(gene, strip_height, *mode, &cache, &types, compact_passes, large_mode))
+                .map(|(gene, mode)| run_attempt(gene, None, strip_height, *mode, &cache, &types, compact_passes, large_mode))
                 .collect();
             for ((gene, mode), (w, placed)) in chunk.iter().zip(results) {
                 if placed.len() != n_parts {
@@ -1362,6 +1492,20 @@ pub fn nest_strip(
             let dens = (total_area / (new_w.max(1e-9) * strip_height)).clamp(0.0, 1.0);
             on_progress(new_w, dens);
         }
+    }
+
+    if !draft && n_parts <= 120 && deadline.is_none_or(|d| Instant::now() < d) {
+        crate::shrink::shrink_and_separate(
+            &mut best_placed,
+            strip_height,
+            total_area,
+            &cache,
+            &types,
+            config.seed,
+            config.max_iterations,
+            deadline,
+            &mut on_progress,
+        );
     }
 
     if !orig_layout_valid(&best_placed, &types) {

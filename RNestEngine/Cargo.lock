@@ -141,6 +141,7 @@ dependencies = [
  "nest-engine",
  "nest-geom",
  "nest-io",
+ "rayon",
  "serde",
  "serde_json",
 ]

@@ -262,6 +262,8 @@ pub mod simplify_outer;
 pub mod strip;
 pub use engine::{CatalogueBuilder, ResolvedCatalogue, rectangle_detail};
 pub use strip::{nest_strip, StripItem, StripPlacement, StripResult};
+mod rows;
+mod shrink;
 mod svgnest;
 mod fill;
 pub use fill::fill_sheet;

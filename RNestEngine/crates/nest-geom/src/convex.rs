@@ -294,19 +294,19 @@ pub fn convex_minkowski_sum(a: &[SvgPoint], b: &[SvgPoint]) -> Vec<SvgPoint> {
     out
 }
 
-/// Separating Axis Theorem overlap check for two convex polygons translated by `(ax, ay)` and `(bx, by)`.
-/// Returns `true` only when penetration depth exceeds `tol` along every axis.
-pub fn convex_sat_overlap_depth(
+/// Separating Axis Theorem penetration depth for two convex polygons translated by
+/// `(ax, ay)` and `(bx, by)`. Returns `0.0` when separated or merely touching.
+pub fn convex_sat_penetration(
     a: &[SvgPoint],
     ax: f64,
     ay: f64,
     b: &[SvgPoint],
     bx: f64,
     by: f64,
-    tol: f64,
-) -> bool {
+) -> f64 {
     let (dx, dy) = (bx - ax, by - ay);
-    let separated_on = |poly: &[SvgPoint]| -> bool {
+    let mut min_ov = f64::INFINITY;
+    let mut check_axes = |poly: &[SvgPoint]| -> bool {
         let n = poly.len();
         for i in 0..n {
             let p = poly[i];
@@ -335,13 +335,104 @@ pub fn convex_sat_overlap_depth(
             min_b += shift;
             max_b += shift;
             let ov = max_a.min(max_b) - min_a.max(min_b);
-            if ov <= tol {
-                return true;
+            if ov <= 0.0 {
+                return false;
+            }
+            if ov < min_ov {
+                min_ov = ov;
             }
         }
-        false
+        true
     };
-    !separated_on(a) && !separated_on(b)
+    if !check_axes(a) || !check_axes(b) {
+        return 0.0;
+    }
+    if min_ov.is_finite() { min_ov.max(0.0) } else { 0.0 }
+}
+
+/// Separating Axis Theorem overlap check for two convex polygons translated by `(ax, ay)` and `(bx, by)`.
+/// Returns `true` only when penetration depth exceeds `tol` along every axis.
+pub fn convex_sat_overlap_depth(
+    a: &[SvgPoint],
+    ax: f64,
+    ay: f64,
+    b: &[SvgPoint],
+    bx: f64,
+    by: f64,
+    tol: f64,
+) -> bool {
+    convex_sat_penetration(a, ax, ay, b, bx, by) > tol
+}
+
+/// Convex hull in CCW order using Andrew's monotone chain.
+pub fn convex_hull_ccw(pts: &[SvgPoint]) -> Vec<SvgPoint> {
+    if pts.len() <= 2 {
+        return pts.to_vec();
+    }
+    let mut sorted = pts.to_vec();
+    sorted.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    sorted.dedup_by(|a, b| (a.x - b.x).abs() <= 1e-11 && (a.y - b.y).abs() <= 1e-11);
+    if sorted.len() <= 2 {
+        return sorted;
+    }
+    let mut lower: Vec<SvgPoint> = Vec::with_capacity(sorted.len());
+    for &p in &sorted {
+        while lower.len() >= 2 && cross(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 1e-12 {
+            lower.pop();
+        }
+        lower.push(p);
+    }
+    let mut upper: Vec<SvgPoint> = Vec::with_capacity(sorted.len());
+    for &p in sorted.iter().rev() {
+        while upper.len() >= 2 && cross(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 1e-12 {
+            upper.pop();
+        }
+        upper.push(p);
+    }
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+    lower
+}
+
+/// Returns an angle in `[0, 90)` degrees that aligns the minimum-area oriented bounding box
+/// of `pts` with the coordinate axes.
+pub fn min_area_obb_angle_deg(pts: &[SvgPoint]) -> f64 {
+    let hull = convex_hull_ccw(pts);
+    if hull.len() < 3 {
+        return 0.0;
+    }
+    let mut best_area = f64::INFINITY;
+    let mut best_angle = 0.0f64;
+    let n = hull.len();
+    for i in 0..n {
+        let a = hull[i];
+        let b = hull[(i + 1) % n];
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        if dx.hypot(dy) <= 1e-12 {
+            continue;
+        }
+        let rot_deg = (-dy.atan2(dx)).to_degrees().rem_euclid(90.0);
+        let rad = rot_deg.to_radians();
+        let (s, c) = rad.sin_cos();
+        let (mut min_x, mut min_y) = (f64::INFINITY, f64::INFINITY);
+        let (mut max_x, mut max_y) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for &p in &hull {
+            let rx = p.x * c - p.y * s;
+            let ry = p.x * s + p.y * c;
+            min_x = min_x.min(rx);
+            max_x = max_x.max(rx);
+            min_y = min_y.min(ry);
+            max_y = max_y.max(ry);
+        }
+        let area = (max_x - min_x) * (max_y - min_y);
+        if area < best_area - 1e-9 {
+            best_area = area;
+            best_angle = rot_deg;
+        }
+    }
+    best_angle
 }
 
 #[cfg(test)]
@@ -404,5 +495,17 @@ mod tests {
         assert!(!convex_sat_overlap_depth(&sq, 0.0, 0.0, &sq, 10.0, 0.0, 1e-4));
         assert!(!convex_sat_overlap_depth(&sq, 0.0, 0.0, &sq, 9.99995, 0.0, 1e-4));
         assert!(convex_sat_overlap_depth(&sq, 0.0, 0.0, &sq, 9.99, 0.0, 1e-4));
+        assert!((convex_sat_penetration(&sq, 0.0, 0.0, &sq, 8.5, 0.0) - 1.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn obb_angle_realigns_rotated_rectangle() {
+        let ang = 37.0f64.to_radians();
+        let (s, c) = ang.sin_cos();
+        let rot = |x: f64, y: f64| pt(x * c - y * s, x * s + y * c);
+        let rect = vec![rot(0.0, 0.0), rot(40.0, 0.0), rot(40.0, 10.0), rot(0.0, 10.0)];
+        let align = min_area_obb_angle_deg(&rect);
+        let back = (37.0 + align).rem_euclid(90.0);
+        assert!(back < 1e-6 || (90.0 - back) < 1e-6, "align={align}, 37+align mod 90 = {back}");
     }
 }
