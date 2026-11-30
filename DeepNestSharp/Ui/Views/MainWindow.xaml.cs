@@ -3491,7 +3491,21 @@ namespace DeepNestSharp.Ui.Views
       bool named = engines.Count > 1;
       menu.Items.Add(this.NestModeItem(1, null, named));
       menu.Items.Add(new System.Windows.Controls.Separator());
-      foreach (string? engine in engines)
+
+      // engines\order.txt puts the chosen ones first (best first, the user's order); the rest below a line.
+      var order = EngineOrder.Read(System.IO.Path.Combine(System.AppContext.BaseDirectory, "engines"));
+      var (listed, rest) = EngineOrder.Split(engines, EngineLabel, order);
+      foreach (string? engine in listed)
+      {
+        menu.Items.Add(this.NestModeItem(0, engine, named));
+      }
+
+      if (listed.Count > 0 && rest.Count > 0)
+      {
+        menu.Items.Add(new System.Windows.Controls.Separator());
+      }
+
+      foreach (string? engine in rest)
       {
         menu.Items.Add(this.NestModeItem(0, engine, named));
       }

@@ -9,8 +9,8 @@
     <PublishSingleFile>false</PublishSingleFile>
     <ApplicationIcon>Branding\sheetnest.ico</ApplicationIcon>
     <DebugType>embedded</DebugType>
-    <AssemblyVersion>1.1.97.0</AssemblyVersion>
-    <Version>1.1.97</Version>
+    <AssemblyVersion>1.1.98.0</AssemblyVersion>
+    <Version>1.1.98</Version>
     <!-- Only filters the .NET runtime's and packages' translated system messages: the program's own languages
          (Ui/Strings.*.resx) are built whatever this says. Of those system messages, keep Russian and Bulgarian
          (English is built in; .NET ships no Bulgarian, so that one costs nothing): the other twelve were 8 MB
@@ -74,6 +74,10 @@
     </Content>
     <!-- Other engines speaking the same job.json protocol (engine-kit agents), offered in the Nest menu by name. -->
     <Content Include="..\SparrowEngine\engines\*.exe" Link="engines\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <!-- Their order in the menu, best first (EngineOrder); editable on the PC without a build. -->
+    <Content Include="..\SparrowEngine\engines\order.txt" Link="engines\order.txt">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
     <Content Include="..\THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md">
