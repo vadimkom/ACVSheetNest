@@ -437,7 +437,7 @@ namespace DeepNestSharp.RasterNest
 
       INestResult PreferRows(INestResult engine)
         => rowsShown == null || cancel.IsCancellationRequested ? engine
-          : engine == null || RowsBeatEngine(rowsShown, engine, rowsJudge, margin) ? rowsShown
+          : engine == null || RowsBeatEngine(rowsShown, engine, rowsJudge, margin, geometryTolerance) ? rowsShown
           : engine;
 
       // A standing sheet is packed from the bottom up: see StandingSheets.cs.
@@ -5497,7 +5497,7 @@ namespace DeepNestSharp.RasterNest
         sheetW,
         sheetH,
         margin,
-        (a, b) => AcceptanceClearanceOf(a, b, loadedById),
+        (a, b) => AcceptanceClearanceOf(a, b, loadedById, PlacementCollision.ClearanceSlackFor(geometryTolerance)),
         (a, b) => PlacementCollision.SliverFor(0, 0),
         ClearanceEdges(intents),
         commonLineGap,
@@ -5768,7 +5768,7 @@ namespace DeepNestSharp.RasterNest
           sheetW,
           sheetH,
           margin,
-          (a, b) => AcceptanceClearanceOf(a, b, loadedById),
+          (a, b) => AcceptanceClearanceOf(a, b, loadedById, PlacementCollision.ClearanceSlackFor(geometryTolerance)),
           (a, b) => PlacementCollision.SliverFor(0, 0),
           ClearanceEdges(commonEdges),
           commonLineGap,
@@ -5801,7 +5801,7 @@ namespace DeepNestSharp.RasterNest
             && TryNudgeClear(
               placements,
               victim,
-              (a, b) => AcceptanceClearanceOf(a, b, loadedById),
+              (a, b) => AcceptanceClearanceOf(a, b, loadedById, PlacementCollision.ClearanceSlackFor(geometryTolerance)),
               (a, b) => PlacementCollision.SliverFor(0, 0),
               commonEdges,
               sheetW,
@@ -5936,14 +5936,15 @@ namespace DeepNestSharp.RasterNest
     private static double AcceptanceClearanceOf(
       IPartPlacement a,
       IPartPlacement b,
-      Dictionary<int, Loaded> loadedById)
+      Dictionary<int, Loaded> loadedById,
+      double slack)
     {
       if (!loadedById.TryGetValue(a.Source, out var la) || !loadedById.TryGetValue(b.Source, out var lb))
       {
         return 0;
       }
 
-      return AcceptanceClearanceFor(la.EffSpacing, lb.EffSpacing);
+      return PlacementCollision.Loosened(AcceptanceClearanceFor(la.EffSpacing, lb.EffSpacing), slack);
     }
 
     internal static double AcceptanceClearanceFor(double firstSpacing, double secondSpacing)

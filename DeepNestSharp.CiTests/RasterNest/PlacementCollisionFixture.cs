@@ -200,6 +200,31 @@ namespace DeepNestSharp.CiTests.RasterNest
       return placed;
     }
 
+    /// <summary>The user (2026-11-30): 0.1 mm short of the spacing does not show on the parts. A pair
+    /// 0.08 mm short passes, 0.12 mm short does not; inch jobs get the same 0.1 mm, and a clearance no
+    /// larger than the slack (touching, common line) is judged as before.</summary>
+    [Fact]
+    public void APairUpToATenthOfAMillimetreShortOfTheSpacingPasses()
+    {
+      static INfp Square(double x) => new NoFitPolygon(new List<SvgPoint>
+      {
+        new SvgPoint(x, 0), new SvgPoint(x + 10, 0), new SvgPoint(x + 10, 10), new SvgPoint(x, 10),
+      });
+
+      double slack = PlacementCollision.ClearanceSlack(unitsMm: true);
+      double clearance = PlacementCollision.Loosened(5, slack);
+      var a = Square(0);
+      PlacementCollision.TooClose(a, Square(10 + 4.92), clearance, PlacementCollision.SliverFor(0, 0)).Should().BeFalse();
+      PlacementCollision.TooClose(a, Square(10 + 4.92), 5, PlacementCollision.SliverFor(0, 0)).Should().BeTrue();
+      PlacementCollision.TooClose(a, Square(10 + 4.88), clearance, PlacementCollision.SliverFor(0, 0)).Should().BeTrue();
+
+      PlacementCollision.ClearanceSlack(unitsMm: false).Should().BeApproximately(0.1 / 25.4, 1e-12);
+      PlacementCollision.ClearanceSlackFor(CommonLineDefaults.DefaultGeometryToleranceInches * 25.4).Should().BeApproximately(0.1, 1e-12);
+      PlacementCollision.ClearanceSlackFor(CommonLineDefaults.DefaultGeometryToleranceInches).Should().BeApproximately(0.1 / 25.4, 1e-12);
+      PlacementCollision.Loosened(0.05, 0.1).Should().Be(0.05);
+      PlacementCollision.Loosened(0, 0.1).Should().Be(0);
+    }
+
     /// <summary>A concave, holed part with enough vertices to be representative of a real DXF outline.</summary>
     private static INfp Part(int seed) => Part(seed, 1.0);
 

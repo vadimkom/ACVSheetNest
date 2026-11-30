@@ -26,6 +26,33 @@ namespace DeepNestSharp.RasterNest
     internal const double PlacementNoise = 1e-4;
 
     /// <summary>
+    /// How far a spaced pair may come short of its spacing and still pass: 0.1 mm (the user, 2026-11-30:
+    /// "0.1 mm does not show on my parts"). Engines and the slide land a hair inside the spacing along
+    /// tapered edges; that is not worth a red part, a deferred copy or a refused export.
+    /// </summary>
+    internal const double ClearanceSlackMm = 0.1;
+
+    /// <summary><see cref="ClearanceSlackMm"/> in drawing units.</summary>
+    internal static double ClearanceSlack(bool unitsMm)
+      => unitsMm ? ClearanceSlackMm : ClearanceSlackMm / DeepNestLib.Placement.CommonLineDefaults.InchesToMillimeters;
+
+    /// <summary><see cref="ClearanceSlackMm"/> in drawing units, read off the geometry tolerance the nest
+    /// was given, which the app always passes as <c>DefaultGeometryToleranceInches</c> times the unit
+    /// scale (1 for inches, 25.4 for millimetres).</summary>
+    internal static double ClearanceSlackFor(double geometryTolerance)
+    {
+      double scale = geometryTolerance / DeepNestLib.Placement.CommonLineDefaults.DefaultGeometryToleranceInches;
+      return double.IsFinite(scale) && scale > 0
+        ? ClearanceSlackMm / DeepNestLib.Placement.CommonLineDefaults.InchesToMillimeters * scale
+        : 0;
+    }
+
+    /// <summary>A spacing less the slack. A clearance no larger than the slack is left as it is, so
+    /// touching and common-line pairs are judged exactly as before.</summary>
+    internal static double Loosened(double clearance, double slack)
+      => slack > 0 && clearance > slack ? clearance - slack : clearance;
+
+    /// <summary>
     /// How deep this pair may bite into each other before it counts: the width of the cut that is going to
     /// run between them, when anybody knows it.
     /// <para>A kerf is known only for a job that arrives already toolpathed, and that is also the job whose

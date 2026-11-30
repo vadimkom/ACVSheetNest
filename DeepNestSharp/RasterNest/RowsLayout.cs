@@ -134,12 +134,13 @@ namespace DeepNestSharp.RasterNest
     /// close; otherwise when the rows take at most 5 % more of the sheet's long side on a sheet no larger.</item>
     /// </list>
     /// </summary>
-    private static bool RowsBeatEngine(INestResult rows, INestResult engine, List<Loaded> loaded, double margin)
+    private static bool RowsBeatEngine(INestResult rows, INestResult engine, List<Loaded> loaded, double margin, double geometryTolerance)
     {
+      double slack = PlacementCollision.ClearanceSlackFor(geometryTolerance);
       var spacing = loaded.GroupBy(l => l.Source).ToDictionary(g => g.Key, g => g.Max(l => l.EffSpacing));
       double Of(IPartPlacement p) => spacing.TryGetValue(p.Source, out double s) ? s : 0;
       int Good(INestResult r) => r.UsedSheets.Sum(s => s.PartPlacements.Count
-        - PlacementAcceptance.CountUnfit(s.PartPlacements.ToList(), s.Sheet.WidthCalculated, s.Sheet.HeightCalculated, margin, (a, b) => Math.Max(Of(a), Of(b)) * 0.999));
+        - PlacementAcceptance.CountUnfit(s.PartPlacements.ToList(), s.Sheet.WidthCalculated, s.Sheet.HeightCalculated, margin, (a, b) => PlacementCollision.Loosened(Math.Max(Of(a), Of(b)) * 0.999, slack)));
       int rowsGood = Good(rows);
       int engineGood = Good(engine);
       int enginePlaced = engine.UsedSheets.Sum(s => s.PartPlacements.Count);

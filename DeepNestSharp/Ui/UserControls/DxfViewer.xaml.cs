@@ -3321,8 +3321,12 @@ namespace DeepNestSharp.Ui.UserControls
         settings.Tolerance);
     }
 
+    /// <summary>The ordinary spacing less <see cref="RasterNest.PlacementCollision.ClearanceSlackMm"/>, the
+    /// same allowance the engine's final acceptance gives, so a layout it keeps is never painted red.</summary>
     private double NormalClearanceBetween(IPartPlacement a, IPartPlacement b)
-      => ClearanceFor(this.SpacingOf(a), this.SpacingOf(b), intentionalCommonEdge: false);
+      => RasterNest.PlacementCollision.Loosened(
+        ClearanceFor(this.SpacingOf(a), this.SpacingOf(b), intentionalCommonEdge: false),
+        RasterNest.PlacementCollision.ClearanceSlack(this.UnitsMm));
 
     private double AcceptanceClearanceBetween(IPartPlacement a, IPartPlacement b)
       => this.NormalClearanceBetween(a, b);
