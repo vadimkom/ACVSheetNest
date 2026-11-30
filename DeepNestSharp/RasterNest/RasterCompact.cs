@@ -58,6 +58,10 @@ namespace DeepNestSharp.RasterNest
     /// </summary>
     private const double BackoffPerClearance = 0.003;
 
+    /// <summary>What a slide keeps on top of the true clearance, in drawing units: twice SheetNest's 1e-4
+    /// placement noise, so the finished sheet's check never sees the pair.</summary>
+    private const double TrueSlack = 1e-4;
+
     /// <summary>
     /// Legacy fallback for direct callers that do not supply an explicit gap. Production direct planning passes
     /// the job's positive CommonLineGap; keeping this default preserves the old compaction API for tests
@@ -201,6 +205,98 @@ namespace DeepNestSharp.RasterNest
 
       bool BothCC(int i, int j) => SharesCommonEdge(items[i], items[j]);
 
+      // TRUE clearance shells, made on demand: the half shell's round joins are chords INSIDE the arc
+      // (up to the arc tolerance, 0.05 % of the offset), so two half shells that just touch can stand a
+      // hair under the clearance. Head on, the backoff covers that; along an edge lying almost parallel to
+      // the slide it does not (the backoff is measured along the slide, the gap across the edge grows by
+      // backoff × sin α). Tapered uprights on a standing sheet came out 1e-4 under their 5 mm this way.
+      // Grown so that no point is closer than the half clearance, plus TrueSlack.
+      var pathsTrue = new List<List<IntPoint>>[items.Count];
+      var boundsTrue = new IntRect[items.Count];
+      List<List<IntPoint>> TrueShell(int k)
+      {
+        if (pathsTrue[k] == null)
+        {
+          var it = items[k];
+          pathsTrue[k] = it.Spacing > 0 ? Inflate(ToPaths(it), (it.Spacing / 2.0 * 1.001) + TrueSlack) : ToPaths(it);
+          boundsTrue[k] = BoundsOf(pathsTrue[k]);
+        }
+
+        return pathsTrue[k];
+      }
+
+      // Whether member set of item i, moved by (ox, oy), keeps the true clearance to every spaced neighbour
+      // not in <paramref name="exempt"/> (pairs that already stood that close before the move).
+      bool TrueClear(int i, double ox, double oy, HashSet<int> exempt)
+      {
+        long tx = (long)Math.Round(ox * Scale);
+        long ty = (long)Math.Round(oy * Scale);
+        var set = memberSets[i];
+        int n = set?.Length ?? 1;
+        for (int s = 0; s < n; s++)
+        {
+          int mm = set != null ? set[s] : i;
+          var shell = TrueShell(mm);
+          var mb = new IntRect(boundsTrue[mm].left + tx, boundsTrue[mm].top + ty, boundsTrue[mm].right + tx, boundsTrue[mm].bottom + ty);
+          List<List<IntPoint>> moved = null;
+          for (int j = 0; j < items.Count; j++)
+          {
+            if (j == mm || (set != null && memberSets[j] == set) || BothCC(mm, j) || (exempt != null && exempt.Contains(j))
+              || (items[mm].Spacing <= 0 && items[j].Spacing <= 0))
+            {
+              continue;
+            }
+
+            var other = TrueShell(j);
+            if (!BoxesTouch(mb, boundsTrue[j]))
+            {
+              continue;
+            }
+
+            moved ??= tx == 0 && ty == 0 ? shell : Translate(shell, tx, ty);
+            if (Intersects(moved, other))
+            {
+              return false;
+            }
+          }
+        }
+
+        return true;
+      }
+
+      // The neighbours of item i's set that already stand within the true clearance where it is.
+      HashSet<int> TightNow(int i)
+      {
+        var tight = new HashSet<int>();
+        var set = memberSets[i];
+        int n = set?.Length ?? 1;
+        for (int s = 0; s < n; s++)
+        {
+          int mm = set != null ? set[s] : i;
+          for (int j = 0; j < items.Count; j++)
+          {
+            if (j != mm && (set == null || memberSets[j] != set) && !PairTrueClear(mm, j))
+            {
+              tight.Add(j);
+            }
+          }
+        }
+
+        return tight;
+      }
+
+      bool PairTrueClear(int a, int b)
+      {
+        if (BothCC(a, b) || (items[a].Spacing <= 0 && items[b].Spacing <= 0))
+        {
+          return true;
+        }
+
+        var pa = TrueShell(a);
+        var pb = TrueShell(b);
+        return !BoxesTouch(boundsTrue[a], boundsTrue[b]) || !Intersects(pa, pb);
+      }
+
       bool ValidOffset(int i, double ox, double oy)
       {
         long tx = (long)Math.Round(ox * Scale);
@@ -261,6 +357,12 @@ namespace DeepNestSharp.RasterNest
           items[mm].Y += oy;
           pathsRaw[mm] = Translate(pathsRaw[mm], tx, ty);
           pathsHalf[mm] = Translate(pathsHalf[mm], tx, ty);
+          if (pathsTrue[mm] != null)
+          {
+            pathsTrue[mm] = Translate(pathsTrue[mm], tx, ty);
+            boundsTrue[mm] = new IntRect(boundsTrue[mm].left + tx, boundsTrue[mm].top + ty, boundsTrue[mm].right + tx, boundsTrue[mm].bottom + ty);
+          }
+
           bounds[mm] = new IntRect(bounds[mm].left + tx, bounds[mm].top + ty, bounds[mm].right + tx, bounds[mm].bottom + ty);
           boundsRaw[mm] = new IntRect(boundsRaw[mm].left + tx, boundsRaw[mm].top + ty, boundsRaw[mm].right + tx, boundsRaw[mm].bottom + ty);
           if (pathsCC[mm] != null)
@@ -510,6 +612,36 @@ namespace DeepNestSharp.RasterNest
         if (slide <= 1e-9)
         {
           return false;
+        }
+
+        // The half shells allow a hair under the clearance across an edge the slide runs along: checked
+        // on the true shells, and the slide shortened until it keeps them (pairs that started that close
+        // are left to the half shells, as before).
+        if (!TrueClear(i, dirX * slide, dirY * slide, null))
+        {
+          var tight = TightNow(i);
+          if (!TrueClear(i, dirX * slide, dirY * slide, tight))
+          {
+            double lo3 = 0, hi3 = slide;
+            while (hi3 - lo3 > backoff / 2.0)
+            {
+              double mid = (lo3 + hi3) / 2.0;
+              if (TrueClear(i, dirX * mid, dirY * mid, tight))
+              {
+                lo3 = mid;
+              }
+              else
+              {
+                hi3 = mid;
+              }
+            }
+
+            slide = lo3;
+            if (slide <= 1e-9)
+            {
+              return false;
+            }
+          }
         }
 
         ApplyMove(i, dirX * slide, dirY * slide);
