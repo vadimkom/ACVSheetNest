@@ -47,10 +47,11 @@ namespace DeepNestSharp.RasterNest
         : 0;
     }
 
-    /// <summary>A spacing less the slack. A clearance no larger than the slack is left as it is, so
-    /// touching and common-line pairs are judged exactly as before.</summary>
+    /// <summary>A spacing less the slack, but never less than three quarters of it, so a small spacing
+    /// does not fall to touching (a step at clearance = slack let 0.1001 mm pass as 0.0001; review by Neon
+    /// and Argon, 2026-11-30). Touching pairs (clearance 0) are judged exactly as before.</summary>
     internal static double Loosened(double clearance, double slack)
-      => slack > 0 && clearance > slack ? clearance - slack : clearance;
+      => slack > 0 && clearance > 0 ? clearance - Math.Min(slack, clearance / 4.0) : clearance;
 
     /// <summary>
     /// How deep this pair may bite into each other before it counts: the width of the cut that is going to

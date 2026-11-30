@@ -636,8 +636,11 @@ namespace DeepNestSharp.RasterNest
               }
             }
 
+            // The shortened slide skips the exempt pairs and the half shells, and the search above may
+            // have jumped an obstacle, so the spot it ends on is checked like any other (review by Neon
+            // and Argon, 2026-11-30: it could land on an exempt neighbour).
             slide = lo3;
-            if (slide <= 1e-9)
+            if (slide <= 1e-9 || !ValidOffset(i, dirX * slide, dirY * slide))
             {
               return false;
             }

@@ -221,7 +221,9 @@ namespace DeepNestSharp.CiTests.RasterNest
       PlacementCollision.ClearanceSlack(unitsMm: false).Should().BeApproximately(0.1 / 25.4, 1e-12);
       PlacementCollision.ClearanceSlackFor(CommonLineDefaults.DefaultGeometryToleranceInches * 25.4).Should().BeApproximately(0.1, 1e-12);
       PlacementCollision.ClearanceSlackFor(CommonLineDefaults.DefaultGeometryToleranceInches).Should().BeApproximately(0.1 / 25.4, 1e-12);
-      PlacementCollision.Loosened(0.05, 0.1).Should().Be(0.05);
+      PlacementCollision.Loosened(0.4, 0.1).Should().BeApproximately(0.3, 1e-12);
+      PlacementCollision.Loosened(0.1001, 0.1).Should().BeApproximately(0.075075, 1e-12);
+      PlacementCollision.Loosened(0.05, 0.1).Should().BeApproximately(0.0375, 1e-12);
       PlacementCollision.Loosened(0, 0.1).Should().Be(0);
     }
 

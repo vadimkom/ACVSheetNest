@@ -4814,7 +4814,7 @@ namespace DeepNestSharp.RasterNest
           return TryNudgeClear(
             all,
             neighbor,
-            (a, b) => NormalClearanceBetween(a, b, rulesBySource),
+            (a, b) => PlacementCollision.Loosened(NormalClearanceBetween(a, b, rulesBySource), PlacementCollision.ClearanceSlackFor(geometryTolerance)),
             (a, b) => PlacementCollision.PlacementNoise,
             intentsRef,
             sheetW,
@@ -5452,7 +5452,7 @@ namespace DeepNestSharp.RasterNest
         sheetW,
         sheetH,
         margin,
-        (a, b) => NormalClearanceBetween(a, b, rulesBySource),
+        (a, b) => PlacementCollision.Loosened(NormalClearanceBetween(a, b, rulesBySource), PlacementCollision.ClearanceSlackFor(geometryTolerance)),
         (a, b) => PlacementCollision.PlacementNoise,
         ClearanceEdges(intents),
         commonLineGap,

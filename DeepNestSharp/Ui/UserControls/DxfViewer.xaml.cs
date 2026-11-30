@@ -3341,7 +3341,9 @@ namespace DeepNestSharp.Ui.UserControls
         return ClearanceFor(this.SpacingOf(a), this.SpacingOf(b), true, gap);
       }
 
-      return this.NormalClearanceBetween(a, b);
+      // Snapping and seating aim for the full spacing; only the verdict allows the slack (review by Neon
+      // and Argon, 2026-11-30: with the slack here the magnet set parts at 4.9 mm on a 5 mm job).
+      return ClearanceFor(this.SpacingOf(a), this.SpacingOf(b), intentionalCommonEdge: false);
     }
 
     /// <summary>The clearance rule itself, over plain numbers so it can be tested without a control.</summary>

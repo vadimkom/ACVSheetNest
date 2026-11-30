@@ -140,7 +140,7 @@ namespace DeepNestSharp.RasterNest
       var spacing = loaded.GroupBy(l => l.Source).ToDictionary(g => g.Key, g => g.Max(l => l.EffSpacing));
       double Of(IPartPlacement p) => spacing.TryGetValue(p.Source, out double s) ? s : 0;
       int Good(INestResult r) => r.UsedSheets.Sum(s => s.PartPlacements.Count
-        - PlacementAcceptance.CountUnfit(s.PartPlacements.ToList(), s.Sheet.WidthCalculated, s.Sheet.HeightCalculated, margin, (a, b) => PlacementCollision.Loosened(Math.Max(Of(a), Of(b)) * 0.999, slack)));
+        - PlacementAcceptance.CountUnfit(s.PartPlacements.ToList(), s.Sheet.WidthCalculated, s.Sheet.HeightCalculated, margin, (a, b) => PlacementCollision.Loosened(AcceptanceClearanceFor(Of(a), Of(b)), slack)));
       int rowsGood = Good(rows);
       int engineGood = Good(engine);
       int enginePlaced = engine.UsedSheets.Sum(s => s.PartPlacements.Count);
