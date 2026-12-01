@@ -1652,8 +1652,12 @@ pub fn nest_strip(
         );
     }
 
+    // A seed that started elsewhere keeps its own layout only when it is narrower.
+    // At the same width the host would get another layout for nothing, and when the
+    // strip is longer than the sheet that only changes which parts fall off the end
+    // (the door job: a 1915 strip instead of a panel, left off the second sheet).
     if let Some((fw, fp)) = floor {
-        if fw < strip_width_of(&best_placed) - 1e-6 {
+        if fw <= strip_width_of(&best_placed) + 1e-6 {
             best_placed = fp;
         }
     }

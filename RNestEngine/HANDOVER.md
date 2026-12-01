@@ -36,8 +36,12 @@ apply) use 0.45–2.4e9: arcs12-free ×10 2.36e9 in 30 s, mixed113 ×1.5 1.99e9 
 
 Seeds 0 and 1 run as before. Seed s ≥ 2 starts reinsertion, mutations and
 shrink-and-separate from the ((s − 1) mod 4)-th narrowest distinct layout of
-the constructive phase, and never returns a layout wider than the best
-constructive one. On the kit, seeds 1–8 now give 2–6 different layouts on 9 of
+the constructive phase, and returns its own layout only when it is narrower than
+the best constructive one; at the same width it returns that one. Otherwise,
+when the strip is longer than the sheet, an equally wide layout only changed
+which parts fell off the end: on the door job (`PortaFixture`, seed offset 200)
+a 1915 strip went off instead of a panel and did not fit on the second sheet,
+15 of 16 placed. Kit seeds 1–8 are unchanged by this rule (128 of 128). On the kit, seeds 1–8 now give 2–6 different layouts on 9 of
 16 jobs (before: 4 of 16), and the race finds narrower ones: arcs18 580.7
 (seed 1: 591.0), mixed113 1242.7 (1245.7), mixed48 674.7 (675.7), free6 66.6
 (69.3). Rectangle-like jobs (porta, test1, tiny*, cl30, arcs12) still converge
@@ -61,6 +65,17 @@ to one layout.
 - Shrink-and-separate no longer retries the same target for ever when a
   resolved step is no narrower.
 
+App suite with this exe (2026-12-01): 562/571, the 7 Kolena / common-cut
+failures of old RNest and two time limits under load (`CirclesFixture`,
+`ShapedSheetFixture` round offcut; both pass alone). The same run with Sparrow:
+570/571, `CirclesFixture` 10.2 s against 10 s, passes alone.
+
+The host's `SparrowNestService.PickBest` now ranks tries with the same part
+count and common-line length by the part area kept, before the extent, so a try
+that leaves a large part off for a shorter extent no longer wins
+(`PickBestPrefersMostPlacedThenCommonLineLengthThenPartAreaThenExtentThenDensityThenLowestSeed`).
+It did not cause the door failure above, but is the same hazard for any engine.
+
 Checked and not changed: the bounding-box NFP of last resort is wider than the
 real one, so it is safe; C# sends unique ids and seeds from 1; the released
 exe's hash differs from a fresh build because MSVC builds are not byte
@@ -68,15 +83,6 @@ reproducible (the layouts are identical).
 
 ## Not checked
 
-- App suite with this exe: 562/571 (3.4 min). The 7 Kolena / common-cut
-  failures of old RNest remain; new: `PortaFixture.SixteenPanelsGoOnTwoSheets`
-  with Nest at seed offset 200 places 15 of 16. Cause on the host side: on the
-  first sheet try 203 now lays another layout (strip 2510 instead of 2505); it
-  keeps 8 of 9 parts as the others do, but leaves a 1915 strip off instead of a
-  panel, and `SparrowNestService.PickBest` breaks the tie on count by the
-  shorter extent, not by the part area kept. The strip then does not fit on the
-  second sheet. Before, all seeds converged to one layout, which hid it.
-  Fix in the host (prefer more part area at equal count) or accept.
 - The J4125 (4 threads): work-bounded runs take about 3× the Ryzen's time.
 - The C# side still reads `final_job.json` without looking at the exit code
   (all engines).

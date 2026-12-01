@@ -2409,7 +2409,16 @@ namespace DeepNestSharp.RasterNest
         // much of the sheet is left in one piece. It is the metric the operator sees; sparrow's density
         // is measured on its own strip BEFORE the compaction, so the two can disagree.
         bool longAxisIsX = sheetW >= sheetH;
-        var winners = new List<(List<IPartPlacement> Pl, Dictionary<int, int> By, int Count, double SharedLength, double Extent, double Density, int Seed, int SeamsSnapped, int SeamsGivenUp, List<CommonEdgeIntent> CommonEdges, IReadOnlyList<CommonLineFallbackNotice> CommonLineFallbacks)>();
+        var winners = new List<(List<IPartPlacement> Pl, Dictionary<int, int> By, int Count, double SharedLength, double PartArea, double Extent, double Density, int Seed, int SeamsSnapped, int SeamsGivenUp, List<CommonEdgeIntent> CommonEdges, IReadOnlyList<CommonLineFallbackNotice> CommonLineFallbacks)>();
+        var batchArea = new Dictionary<int, double>();
+        foreach (var l in batch)
+        {
+          batchArea.TryAdd(l.Source, Math.Abs(l.Nfp.Area));
+        }
+
+        double PartArea(Dictionary<int, int> by) => by
+          .OrderBy(kv => kv.Key)
+          .Sum(kv => kv.Value * (batchArea.TryGetValue(kv.Key, out double a) ? a : 0));
         int bestIndex = -1, launched = 0;
         string firstTryError = null;
         EngineFailure? firstFailure = null;
@@ -2488,7 +2497,7 @@ namespace DeepNestSharp.RasterNest
             {
               var (ex, ey) = Extent(wPl[j]);
               double sharedLength = CommonLineLength(wEdges[j], commonLineGap, geometryTolerance, capturedSources);
-              winners.Add((wPl[j], wBy[j], wSt[j].Value.Count, sharedLength, longAxisIsX ? ex : ey, wSt[j].Value.Density, wSt[j].Value.Seed, wSt[j].Value.SeamsSnapped, wSt[j].Value.SeamsGivenUp, wEdges[j], wFallbacks[j]));
+              winners.Add((wPl[j], wBy[j], wSt[j].Value.Count, sharedLength, PartArea(wBy[j]), longAxisIsX ? ex : ey, wSt[j].Value.Density, wSt[j].Value.Seed, wSt[j].Value.SeamsSnapped, wSt[j].Value.SeamsGivenUp, wEdges[j], wFallbacks[j]));
               lock (DiagCandidates)
               {
                 DiagCandidates.Add(FormattableString.Invariant(
@@ -2507,7 +2516,7 @@ namespace DeepNestSharp.RasterNest
           // block was still too wide, which is the whole complaint this change exists to answer.
           int waveBest = winners.Count == 0
             ? -1
-            : PickBest(winners.Select(w => (w.Count, w.SharedLength, w.Extent, w.Density, w.Seed)).ToList());
+            : PickBest(winners.Select(w => (w.Count, w.SharedLength, w.PartArea, w.Extent, w.Density, w.Seed)).ToList());
           if (bestIndex >= 0 && waveBest == bestIndex)
           {
             break;
@@ -2531,7 +2540,7 @@ namespace DeepNestSharp.RasterNest
           return (null, null, sheetW, sheetH, 0, 0, new List<CommonEdgeIntent>(), Array.Empty<CommonLineFallbackNotice>());
         }
 
-        int bi = PickBest(winners.Select(w => (w.Count, w.SharedLength, w.Extent, w.Density, w.Seed)).ToList());
+        int bi = PickBest(winners.Select(w => (w.Count, w.SharedLength, w.PartArea, w.Extent, w.Density, w.Seed)).ToList());
         var sel = winners[bi];
         return (sel.Pl, sel.By, sheetW, sheetH, sel.SeamsSnapped, sel.SeamsGivenUp, sel.CommonEdges, sel.CommonLineFallbacks);
       }
@@ -6637,7 +6646,7 @@ namespace DeepNestSharp.RasterNest
 
     /// <summary>
     /// Picks the best sheet candidate: most parts placed wins, then the greatest valid common-line length,
-    /// then the shortest extent along the sheet's long axis, higher strip density, and lower seed.
+    /// then the most part area placed, then the shortest extent along the sheet's long axis, higher strip density, and lower seed.
     /// <para>
     /// Extent beats density because they are measured at different moments: density is sparrow's, taken on
     /// its own strip BEFORE the gravity compaction, while the extent is what is left after it — and the
@@ -6652,7 +6661,7 @@ namespace DeepNestSharp.RasterNest
      /// extents match. Pure — unit-testable. Returns the winner's index in
     /// <paramref name="cands"/>, or -1 if empty.
     /// </summary>
-    internal static int PickBest(IReadOnlyList<(int Count, double SharedLength, double Extent, double Density, int Seed)> cands)
+    internal static int PickBest(IReadOnlyList<(int Count, double SharedLength, double PartArea, double Extent, double Density, int Seed)> cands)
     {
       int best = -1;
       foreach (var (c, i) in cands.Select((v, i) => (v, i)))
@@ -6677,6 +6686,20 @@ namespace DeepNestSharp.RasterNest
         if (c.SharedLength != b.SharedLength)
         {
           if (c.SharedLength > b.SharedLength)
+          {
+            best = i;
+          }
+
+          continue;
+        }
+
+        // Same count, different parts: keep the try that put more metal on the sheet. Otherwise a try
+        // that leaves a long strip off for a short extent beats one that leaves a small panel off, and
+        // the strip may not fit on the next sheet (the door job, PortaFixture).
+        double areaEps = 1e-9 * Math.Max(1, Math.Max(c.PartArea, b.PartArea));
+        if (Math.Abs(c.PartArea - b.PartArea) > areaEps)
+        {
+          if (c.PartArea > b.PartArea)
           {
             best = i;
           }
