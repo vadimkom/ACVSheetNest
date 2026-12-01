@@ -626,6 +626,7 @@ fn collect_candidates(
         active_nfps.push((pl.x, pl.y, nfps));
     }
 
+    let very_large = placed.len() >= 160;
     let y_hi = max_y + 1e-6;
     for &(px, py, ref nfps) in &active_nfps {
         for nfp in nfps.iter() {
@@ -637,7 +638,8 @@ fn collect_candidates(
             if nfp.bounds.max_y + py < -1e-6 || nfp.bounds.min_y + py > y_hi || nfp.bounds.max_x + px < -1e-6 {
                 continue;
             }
-            for k in 0..n {
+            let step = if very_large && n > 16 { 2 } else { 1 };
+            for k in (0..n).step_by(step) {
                 let a = nfp.points[k];
                 let b = nfp.points[(k + 1) % n];
                 let ax = a.x + px;
@@ -685,53 +687,55 @@ fn collect_candidates(
     }
 
     // NFP-NFP edge crossings for exact pocket slots (bounded for large N).
-    let max_cross_parts = if large_mode { 28 } else { active_nfps.len() };
-    let start_i = active_nfps.len().saturating_sub(max_cross_parts);
-    let mut cross_added = 0usize;
-    let max_cross = if large_mode { 1200 } else { 6000 };
-    'outer: for i in start_i..active_nfps.len() {
-        let (px1, py1, ref nfps1) = active_nfps[i];
-        for n1 in nfps1.iter() {
-            if n1.points.len() > 44 || n1.bounds.max_y + py1 < -1e-6 || n1.bounds.min_y + py1 > y_hi {
-                continue;
-            }
-            for j in (i + 1)..active_nfps.len() {
-                let (px2, py2, ref nfps2) = active_nfps[j];
-                for n2 in nfps2.iter() {
-                    if n2.points.len() > 44 {
-                        continue;
-                    }
-                    if n1.bounds.max_x + px1 < n2.bounds.min_x + px2 - 1e-6
-                        || n2.bounds.max_x + px2 < n1.bounds.min_x + px1 - 1e-6
-                        || n1.bounds.max_y + py1 < n2.bounds.min_y + py2 - 1e-6
-                        || n2.bounds.max_y + py2 < n1.bounds.min_y + py1 - 1e-6
-                    {
-                        continue;
-                    }
-                    for k in 0..n1.points.len() {
-                        let u1 = n1.points[k];
-                        let u2 = n1.points[(k + 1) % n1.points.len()];
-                        let (ax1, ay1) = (u1.x + px1, u1.y + py1);
-                        let (rx, ry) = (u2.x - u1.x, u2.y - u1.y);
-                        for l in 0..n2.points.len() {
-                            let v1 = n2.points[l];
-                            let v2 = n2.points[(l + 1) % n2.points.len()];
-                            let (bx1, by1) = (v1.x + px2, v1.y + py2);
-                            let (sx, sy) = (v2.x - v1.x, v2.y - v1.y);
-                            let denom = rx * sy - ry * sx;
-                            if denom.abs() < 1e-11 {
-                                continue;
-                            }
-                            let t = ((bx1 - ax1) * sy - (by1 - ay1) * sx) / denom;
-                            let u = ((bx1 - ax1) * ry - (by1 - ay1) * rx) / denom;
-                            if t > -1e-7 && t < 1.0 + 1e-7 && u > -1e-7 && u < 1.0 + 1e-7 {
-                                let ix = ax1 + t * rx;
-                                let iy = ay1 + t * ry;
-                                if ix >= -1e-6 && iy >= -1e-6 && iy <= y_hi {
-                                    pts.push((ix.max(0.0), iy.clamp(0.0, max_y)));
-                                    cross_added += 1;
-                                    if cross_added >= max_cross {
-                                        break 'outer;
+    if !very_large {
+        let max_cross_parts = if large_mode { 28 } else { active_nfps.len() };
+        let start_i = active_nfps.len().saturating_sub(max_cross_parts);
+        let mut cross_added = 0usize;
+        let max_cross = if large_mode { 1200 } else { 6000 };
+        'outer: for i in start_i..active_nfps.len() {
+            let (px1, py1, ref nfps1) = active_nfps[i];
+            for n1 in nfps1.iter() {
+                if n1.points.len() > 44 || n1.bounds.max_y + py1 < -1e-6 || n1.bounds.min_y + py1 > y_hi {
+                    continue;
+                }
+                for j in (i + 1)..active_nfps.len() {
+                    let (px2, py2, ref nfps2) = active_nfps[j];
+                    for n2 in nfps2.iter() {
+                        if n2.points.len() > 44 {
+                            continue;
+                        }
+                        if n1.bounds.max_x + px1 < n2.bounds.min_x + px2 - 1e-6
+                            || n2.bounds.max_x + px2 < n1.bounds.min_x + px1 - 1e-6
+                            || n1.bounds.max_y + py1 < n2.bounds.min_y + py2 - 1e-6
+                            || n2.bounds.max_y + py2 < n1.bounds.min_y + py1 - 1e-6
+                        {
+                            continue;
+                        }
+                        for k in 0..n1.points.len() {
+                            let u1 = n1.points[k];
+                            let u2 = n1.points[(k + 1) % n1.points.len()];
+                            let (ax1, ay1) = (u1.x + px1, u1.y + py1);
+                            let (rx, ry) = (u2.x - u1.x, u2.y - u1.y);
+                            for l in 0..n2.points.len() {
+                                let v1 = n2.points[l];
+                                let v2 = n2.points[(l + 1) % n2.points.len()];
+                                let (bx1, by1) = (v1.x + px2, v1.y + py2);
+                                let (sx, sy) = (v2.x - v1.x, v2.y - v1.y);
+                                let denom = rx * sy - ry * sx;
+                                if denom.abs() < 1e-11 {
+                                    continue;
+                                }
+                                let t = ((bx1 - ax1) * sy - (by1 - ay1) * sx) / denom;
+                                let u = ((bx1 - ax1) * ry - (by1 - ay1) * rx) / denom;
+                                if t > -1e-7 && t < 1.0 + 1e-7 && u > -1e-7 && u < 1.0 + 1e-7 {
+                                    let ix = ax1 + t * rx;
+                                    let iy = ay1 + t * ry;
+                                    if ix >= -1e-6 && iy >= -1e-6 && iy <= y_hi {
+                                        pts.push((ix.max(0.0), iy.clamp(0.0, max_y)));
+                                        cross_added += 1;
+                                        if cross_added >= max_cross {
+                                            break 'outer;
+                                        }
                                     }
                                 }
                             }
@@ -742,23 +746,27 @@ fn collect_candidates(
         }
     }
 
-    // Filter points strictly inside any NFP right away before scoring.
-    pts.retain(|&(x, y)| {
-        if x < -1e-6 || y < -1e-6 || y > y_hi {
-            return false;
-        }
-        !active_nfps.iter().any(|&(px, py, ref nfps)| {
-            nfps.iter().any(|nfp| {
-                let lx = x - px;
-                let ly = y - py;
-                lx > nfp.bounds.min_x + PLACEMENT_NOISE
-                    && lx < nfp.bounds.max_x - PLACEMENT_NOISE
-                    && ly > nfp.bounds.min_y + PLACEMENT_NOISE
-                    && ly < nfp.bounds.max_y - PLACEMENT_NOISE
-                    && point_strictly_in_poly(&nfp.points, lx, ly, PLACEMENT_NOISE)
+    // Filter points strictly inside any NFP right away before scoring (try_place_variant validates on exit).
+    if !very_large {
+        pts.retain(|&(x, y)| {
+            if x < -1e-6 || y < -1e-6 || y > y_hi {
+                return false;
+            }
+            !active_nfps.iter().any(|&(px, py, ref nfps)| {
+                nfps.iter().any(|nfp| {
+                    let lx = x - px;
+                    let ly = y - py;
+                    lx > nfp.bounds.min_x + PLACEMENT_NOISE
+                        && lx < nfp.bounds.max_x - PLACEMENT_NOISE
+                        && ly > nfp.bounds.min_y + PLACEMENT_NOISE
+                        && ly < nfp.bounds.max_y - PLACEMENT_NOISE
+                        && point_strictly_in_poly(&nfp.points, lx, ly, PLACEMENT_NOISE)
+                })
             })
-        })
-    });
+        });
+    } else {
+        pts.retain(|&(x, y)| x >= -1e-6 && y >= -1e-6 && y <= y_hi);
+    }
 
     pts
 }
@@ -925,8 +933,10 @@ pub(crate) fn compact_strip(placed: &mut [PlacedPart], strip_height: f64, types:
         for &idx in &order {
             moved |= slide_part(placed, idx, -1.0, 0.0, strip_height, types);
             moved |= slide_part(placed, idx, 0.0, -1.0, strip_height, types);
-            moved |= slide_part(placed, idx, -1.0, -1.0, strip_height, types);
-            moved |= slide_part(placed, idx, -1.0, 1.0, strip_height, types);
+            if n < 200 {
+                moved |= slide_part(placed, idx, -1.0, -1.0, strip_height, types);
+                moved |= slide_part(placed, idx, -1.0, 1.0, strip_height, types);
+            }
         }
         if !moved {
             break;
@@ -1151,6 +1161,18 @@ pub fn nest_strip(
     }
     let n_parts = base_expanded.len();
     let large_mode = n_parts > 64;
+    let very_large = n_parts >= 200;
+
+    if very_large {
+        let rows_cands = crate::rows::try_rows_strip(strip_height, &types, &cache, large_mode, deadline);
+        if let Some((w, placed)) = rows_cands.into_iter().find(|(_, p)| p.len() == n_parts) {
+            let dens = (total_area / (w.max(1e-9) * strip_height)).clamp(0.0, 1.0);
+            if dens >= 0.70 && orig_layout_valid(&placed, &types) {
+                on_progress(w, dens);
+                return Ok(verify_and_build_result(&placed, strip_height, &types));
+            }
+        }
+    }
 
     let mut sort_orders: Vec<Vec<usize>> = Vec::new();
     let mut by_area = base_expanded.clone();
@@ -1217,13 +1239,16 @@ pub fn nest_strip(
 
     let draft = config.max_iterations <= 150;
     let mut attempts: Vec<(Vec<(usize, Option<usize>)>, ScoreMode)> = Vec::new();
-    let score_modes: &[ScoreMode] = if draft {
+    let score_modes: &[ScoreMode] = if draft || very_large {
         &[ScoreMode::MinMaxX]
     } else {
         &[ScoreMode::MinMaxX, ScoreMode::LeftMost, ScoreMode::RightEdge]
     };
 
     for (oi, order) in sort_orders.iter().enumerate() {
+        if very_large && oi >= 2 {
+            continue;
+        }
         let gene_free: Vec<(usize, Option<usize>)> = order.iter().map(|&t| (t, None)).collect();
         for &mode in score_modes {
             if draft && oi >= 2 {
@@ -1231,7 +1256,7 @@ pub fn nest_strip(
             }
             attempts.push((gene_free.clone(), mode));
         }
-        if oi < 2 {
+        if oi < 2 && (!very_large || types.iter().any(|t| t.variants.len() > 1)) {
             let g_tall: Vec<(usize, Option<usize>)> = order.iter().map(|&t| (t, lock_tall(t, false))).collect();
             let g_wide: Vec<(usize, Option<usize>)> = order.iter().map(|&t| (t, lock_wide(t, false))).collect();
             let g_asp_tall: Vec<(usize, Option<usize>)> = order.iter().map(|&t| (t, lock_tall(t, true))).collect();
@@ -1248,7 +1273,8 @@ pub fn nest_strip(
     let mut rng = Rng::new(config.seed);
     if !draft && config.seed >= 2 {
         let mut type_ids: Vec<usize> = (0..types.len()).collect();
-        for k in 0..4 {
+        let div_count = if very_large { 1 } else { 4 };
+        for k in 0..div_count {
             let mut shuf_types = type_ids.clone();
             rng.shuffle(&mut shuf_types);
             let mut order = Vec::with_capacity(n_parts);
@@ -1294,11 +1320,20 @@ pub fn nest_strip(
         }
     }
 
-    let compact_passes = if draft { 2 } else if large_mode { 3 } else { 5 };
+    let compact_passes = if very_large {
+        1
+    } else if draft {
+        2
+    } else if large_mode {
+        3
+    } else {
+        5
+    };
 
     // Evaluate constructive portfolio in parallel chunks so we respect time_limit_ms cleanly.
     let chunk_size = rayon::current_num_threads().max(1) * 2;
     let mut best: Option<(f64, Vec<PlacedPart>, Vec<(usize, Option<usize>)>, ScoreMode)> = None;
+    let mut constructive_best: Option<(f64, Vec<(usize, Option<usize>)>, ScoreMode)> = None;
 
     for chunk in uniq_attempts.chunks(chunk_size) {
         if best.is_some() && deadline.is_some_and(|d| Instant::now() >= d) {
@@ -1312,6 +1347,9 @@ pub fn nest_strip(
         for ((gene, mode), (w, placed)) in chunk.iter().zip(results) {
             if placed.len() != n_parts {
                 continue;
+            }
+            if constructive_best.as_ref().is_none_or(|b| w < b.0 - 1e-6) {
+                constructive_best = Some((w, gene.clone(), *mode));
             }
             if best.as_ref().is_none_or(|b| w < b.0 - 1e-6) {
                 let dens = (total_area / (w.max(1e-9) * strip_height)).clamp(0.0, 1.0);
@@ -1369,10 +1407,15 @@ pub fn nest_strip(
             })
             .collect();
         for ((gene, mode, _), (w, placed)) in restricted.into_iter().zip(results) {
-            if placed.len() == n_parts && best.as_ref().is_none_or(|b| w < b.0 - 1e-6) {
-                let dens = (total_area / (w.max(1e-9) * strip_height)).clamp(0.0, 1.0);
-                on_progress(w, dens);
-                best = Some((w, placed, gene, mode));
+            if placed.len() == n_parts {
+                if constructive_best.as_ref().is_none_or(|b| w < b.0 - 1e-6) {
+                    constructive_best = Some((w, gene.clone(), mode));
+                }
+                if best.as_ref().is_none_or(|b| w < b.0 - 1e-6) {
+                    let dens = (total_area / (w.max(1e-9) * strip_height)).clamp(0.0, 1.0);
+                    on_progress(w, dens);
+                    best = Some((w, placed, gene, mode));
+                }
             }
         }
     }
@@ -1400,12 +1443,14 @@ pub fn nest_strip(
     }
 
     // Seeded local search perturbations around the best constructive gene.
-    if !draft && best.is_some() && deadline.is_none_or(|d| Instant::now() < d) {
+    if !draft && !very_large && best.is_some() && deadline.is_none_or(|d| Instant::now() < d) {
         let mut extra_budget = if config.max_iterations > 400 { 32 } else { 16 };
         if n_parts > 40 {
             extra_budget = (extra_budget * 40 / n_parts).max(4);
         }
-        let (base_gene, base_mode) = {
+        let (base_gene, base_mode) = if let Some((_, g, m)) = &constructive_best {
+            (g.clone(), *m)
+        } else {
             let b = best.as_ref().unwrap();
             (b.2.clone(), b.3)
         };
@@ -1418,7 +1463,9 @@ pub fn nest_strip(
                 break;
             }
             let mut g = if step % 3 == 0 {
-                best.as_ref().unwrap().2.clone()
+                constructive_best
+                    .as_ref()
+                    .map_or_else(|| base_gene.clone(), |cb| cb.1.clone())
             } else {
                 base_gene.clone()
             };
@@ -1459,6 +1506,9 @@ pub fn nest_strip(
                 if placed.len() != n_parts {
                     continue;
                 }
+                if constructive_best.as_ref().is_none_or(|b| w < b.0 - 1e-6) {
+                    constructive_best = Some((w, gene.clone(), *mode));
+                }
                 if best.as_ref().is_none_or(|b| w < b.0 - 1e-6) {
                     let dens = (total_area / (w.max(1e-9) * strip_height)).clamp(0.0, 1.0);
                     on_progress(w, dens);
@@ -1475,7 +1525,7 @@ pub fn nest_strip(
         });
     };
 
-    if !draft && deadline.is_none_or(|d| Instant::now() < d) {
+    if !draft && !very_large && deadline.is_none_or(|d| Instant::now() < d) {
         let reinsert_passes = if config.max_iterations > 400 { 3 } else { 2 };
         let prev_w = strip_width_of(&best_placed);
         reinsert_strip(

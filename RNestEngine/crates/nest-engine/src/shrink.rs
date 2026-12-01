@@ -294,14 +294,25 @@ pub(crate) fn shrink_and_separate(
                     let nfps = cache.get(pj.shape_id, var.shape_id);
                     for nfp in nfps.iter() {
                         let m = nfp.points.len();
-                        for k in 0..m {
-                            let p = nfp.points[k];
-                            let q = nfp.points[(k + 1) % m];
-                            for (lx, ly) in [(p.x, p.y), (0.5 * (p.x + q.x), 0.5 * (p.y + q.y))] {
-                                let gx = pj.x + lx;
-                                let gy = pj.y + ly;
+                        if m > 24 {
+                            for k in (0..m).step_by(2) {
+                                let p = nfp.points[k];
+                                let gx = pj.x + p.x;
+                                let gy = pj.y + p.y;
                                 if gx >= -1e-4 && gx <= max_x + 1e-4 && gy >= -1e-4 && gy <= max_y + 1e-4 {
                                     try_cand(vi, var, gx, gy);
+                                }
+                            }
+                        } else {
+                            for k in 0..m {
+                                let p = nfp.points[k];
+                                let q = nfp.points[(k + 1) % m];
+                                for (lx, ly) in [(p.x, p.y), (0.5 * (p.x + q.x), 0.5 * (p.y + q.y))] {
+                                    let gx = pj.x + lx;
+                                    let gy = pj.y + ly;
+                                    if gx >= -1e-4 && gx <= max_x + 1e-4 && gy >= -1e-4 && gy <= max_y + 1e-4 {
+                                        try_cand(vi, var, gx, gy);
+                                    }
                                 }
                             }
                         }
@@ -349,7 +360,9 @@ pub(crate) fn shrink_and_separate(
             }
         }
 
-        if !resolved {
+        if resolved {
+            weights.clear();
+        } else {
             shrink_pct *= 0.5;
         }
     }

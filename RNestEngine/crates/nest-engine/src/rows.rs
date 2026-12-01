@@ -175,17 +175,19 @@ fn motifs_for_type(
         if va.h > strip_height + 1e-6 {
             continue;
         }
-        let step_y = bisect_min(0.0, va.h, |t| {
+        let step_y = (bisect_min(0.0, va.h, |t| {
             t > 1e-4 && pair_valid_fast(va, 0.0, 0.0, va, 0.0, t)
-        });
+        }) + 2e-3)
+            .min(va.h + 1e-3);
         let per_col = 1 + ((strip_height - va.h) / step_y.max(1e-6)).floor().max(0.0) as usize;
         for shift in [0.0, 0.5 * step_y] {
-            let step_x = bisect_min(0.0, va.w, |tx| {
+            let step_x = (bisect_min(0.0, va.w, |tx| {
                 tx > 1e-4
                     && (-2..=2).all(|j| {
                         pair_valid_fast(va, 0.0, 0.0, va, tx, shift + j as f64 * step_y)
                     })
-            });
+            }) + 2e-3)
+                .min(va.w + 1e-3);
             let eff_w = step_x / per_col as f64;
             motifs.push(Motif::Single {
                 vi,
@@ -200,20 +202,22 @@ fn motifs_for_type(
     // 2. 180-degree interlocked pair motifs
     let pairs = find_pairs_for_type(pt, strip_height, cache);
     for pair in pairs {
-        let step_y = bisect_min(0.0, pair.h, |ty| {
+        let step_y = (bisect_min(0.0, pair.h, |ty| {
             ty > 1e-4
                 && pair_clear(pt, &pair, 0.0, 0.0, 0.0, ty)
                 && pair_clear(pt, &pair, 0.0, 0.0, 0.0, 2.0 * ty)
-        });
+        }) + 2e-3)
+            .min(pair.h + 1e-3);
         let pairs_per_col =
             1 + ((strip_height - pair.h) / step_y.max(1e-6)).floor().max(0.0) as usize;
         for shift in [0.0, 0.5 * step_y] {
-            let step_x = bisect_min(0.0, pair.w, |tx| {
+            let step_x = (bisect_min(0.0, pair.w, |tx| {
                 tx > 1e-4
                     && (-2..=2).all(|j| {
                         pair_clear(pt, &pair, 0.0, 0.0, tx, shift + j as f64 * step_y)
                     })
-            });
+            }) + 2e-3)
+                .min(pair.w + 1e-3);
             let eff_w = step_x / (2 * pairs_per_col) as f64;
             motifs.push(Motif::Pair {
                 pair: pair.clone(),
@@ -284,14 +288,19 @@ fn stamp_motif_block(
             let mut col = 0usize;
             while left > 0 {
                 let x = start_x + col as f64 * step_x;
-                let mut y = if col % 2 == 1 { *shift_y } else { 0.0 };
+                let base_y = if col % 2 == 1 { *shift_y } else { 0.0 };
                 let mut any_in_col = false;
-                while left > 0 && y + va.h <= strip_height + 1e-6 {
+                let mut row = 0usize;
+                loop {
+                    let y = base_y + row as f64 * step_y;
+                    if left == 0 || y + va.h > strip_height + 1e-6 {
+                        break;
+                    }
                     if try_push_part(type_idx, *vi, x, y, strip_height, types, placed) {
                         left -= 1;
                         any_in_col = true;
                     }
-                    y += step_y;
+                    row += 1;
                 }
                 if !any_in_col {
                     break;
@@ -309,9 +318,14 @@ fn stamp_motif_block(
             let mut col = 0usize;
             while left >= 2 {
                 let x = start_x + col as f64 * step_x;
-                let mut y = if col % 2 == 1 { *shift_y } else { 0.0 };
+                let base_y = if col % 2 == 1 { *shift_y } else { 0.0 };
                 let mut any_in_col = false;
-                while left >= 2 && y + pair.h <= strip_height + 1e-6 {
+                let mut row = 0usize;
+                loop {
+                    let y = base_y + row as f64 * step_y;
+                    if left < 2 || y + pair.h > strip_height + 1e-6 {
+                        break;
+                    }
                     let prev_len = placed.len();
                     let ok_a = try_push_part(type_idx, pair.vi_a, x + pair.a_off.0, y + pair.a_off.1, strip_height, types, placed);
                     let ok_b = ok_a && try_push_part(type_idx, pair.vi_b, x + pair.b_off.0, y + pair.b_off.1, strip_height, types, placed);
@@ -321,7 +335,7 @@ fn stamp_motif_block(
                     } else {
                         placed.truncate(prev_len);
                     }
-                    y += step_y;
+                    row += 1;
                 }
                 if !any_in_col {
                     break;
@@ -398,8 +412,14 @@ pub(crate) fn try_rows_strip(
         for m0 in 0..m0_count {
             // Mode 1: stamp type 0 with m0, fill remaining types via place_part_strip into free room + end.
             // Mode 2 (for 2+ types): stamp each type in its own best motif block, then leftovers via place_part_strip.
-            let modes = if types.len() >= 2 { 2 } else { 1 };
-            for mode in 0..modes {
+            let mode_range = if types.len() >= 2 && total_parts >= 200 {
+                1..2
+            } else if types.len() >= 2 {
+                0..2
+            } else {
+                0..1
+            };
+            for mode in mode_range {
                 let mut placed = Vec::with_capacity(total_parts);
                 let mut leftovers: Vec<usize> = Vec::new();
                 for (pos, &ti) in order.iter().enumerate() {
@@ -453,7 +473,9 @@ pub(crate) fn try_rows_strip(
                     }
                 }
                 if placed.len() == total_parts {
-                    compact_strip(&mut placed, strip_height, types, 3);
+                    if total_parts < 200 {
+                        compact_strip(&mut placed, strip_height, types, 3);
+                    }
                     let w = strip_width_of(&placed);
                     candidates.push((w, placed));
                 }

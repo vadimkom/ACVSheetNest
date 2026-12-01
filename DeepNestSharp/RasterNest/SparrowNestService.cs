@@ -6532,12 +6532,6 @@ namespace DeepNestSharp.RasterNest
     /// SHEETNEST_NEST_TRIES for experiments. Always ≥2 so a single unlucky run can't stand.</summary>
     private static int NestTries(NestEffort effort)
     {
-      if (UseRNestEngine)
-      {
-        // The RNest engine has no random seed: every race would return the same nest.
-        return 1;
-      }
-
       var env = Environment.GetEnvironmentVariable("SHEETNEST_NEST_TRIES");
       if (int.TryParse(env, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n >= 1)
       {
