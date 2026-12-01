@@ -268,12 +268,18 @@ pub fn placements_too_close(
     let b_holes: Vec<Vec<SvgPoint>> = b_children.iter().map(|h| translate_points(h, b_at.0, b_at.1)).collect();
 
     let overlap = |grown: &[Vec<SvgPoint>], grown_holes: &[Vec<SvgPoint>], other: &[Vec<SvgPoint>], other_holes: &[Vec<SvgPoint>]| -> bool {
-        let inter = nest_clip::intersection_paths_at_scale(grown, other, clip_factor);
+        // A Clipper error counts as too close: never call a pair clear unchecked.
+        let Some(inter) = nest_clip::try_intersection_paths_at_scale(grown, other, clip_factor) else { return true; };
         if inter.is_empty() { return false; }
         // holes of either side remove material from the intersection
         let mut holes: Vec<Vec<SvgPoint>> = grown_holes.to_vec();
         holes.extend(other_holes.iter().cloned());
-        let pieces = if holes.is_empty() { inter } else { nest_clip::difference_paths_at_scale(&inter, &holes, clip_factor) };
+        let pieces = if holes.is_empty() {
+            inter
+        } else {
+            // Without the holes taken out the overlap only looks larger: safe.
+            nest_clip::try_difference_paths_at_scale(&inter, &holes, clip_factor).unwrap_or(inter)
+        };
         pieces.iter().any(|p| bites_deeper_than_at_scale(p, sliver, clip_factor))
     };
 

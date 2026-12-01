@@ -176,6 +176,19 @@ pub fn intersection_paths_at_scale(a: &[Vec<SvgPoint>], b: &[Vec<SvgPoint>], fac
     unscale_contours(&boolean_op_deci(ClipOp::Intersection, &a, &b).unwrap_or_default(), factor)
 }
 
+/// `intersection_paths_at_scale`, but a Clipper error is `None` instead of an
+/// empty result, so a collision test can take the safe side.
+pub fn try_intersection_paths_at_scale(a: &[Vec<SvgPoint>], b: &[Vec<SvgPoint>], factor: f64) -> Option<Vec<Vec<SvgPoint>>> {
+    let (a, b) = (scale_contours(a, factor), scale_contours(b, factor));
+    boolean_op_deci(ClipOp::Intersection, &a, &b).ok().map(|r| unscale_contours(&r, factor))
+}
+
+/// `difference_paths_at_scale`, but a Clipper error is `None`.
+pub fn try_difference_paths_at_scale(a: &[Vec<SvgPoint>], b: &[Vec<SvgPoint>], factor: f64) -> Option<Vec<Vec<SvgPoint>>> {
+    let (a, b) = (scale_contours(a, factor), scale_contours(b, factor));
+    boolean_op_deci(ClipOp::Difference, &a, &b).ok().map(|r| unscale_contours(&r, factor))
+}
+
 /// `difference_paths` at a caller-chosen effective scale (output unscaled back).
 pub fn difference_paths_at_scale(a: &[Vec<SvgPoint>], b: &[Vec<SvgPoint>], factor: f64) -> Vec<Vec<SvgPoint>> {
     if (factor - 1.0).abs() < 1e-12 {

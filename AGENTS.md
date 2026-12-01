@@ -290,9 +290,9 @@ They need `SPARROW_EXE` and `SHEETNEST_MIXED_COMMON_LINE_DXF_DIR` with `test2.dx
 
 ## RNest: the second engine
 
-`RNestEngine/` is our own nesting engine in Rust, a separate Cargo workspace. It builds `rnest-sparrow.exe`, a drop-in for `sparrow.exe` (same command line, same `job.json` and `final_job.json`). The operator picks the engine in the Nest button's ▾ menu (Advanced Settings until 1.1.72) (`SparrowNestService.UseRNestEngine`, saved as `SessionState.NestEngine`); with RNest one try runs instead of a race of seeds. Sparrow is 0.1 to 13 % denser, RNest 1.5 to 30 times faster (2026-11-12, five jobs).
+`RNestEngine/` is our own nesting engine in Rust, a separate Cargo workspace. It builds `rnest-sparrow.exe`, a drop-in for `sparrow.exe` (same command line, same `job.json` and `final_job.json`). The operator picks the engine in the Nest button's ▾ menu (Advanced Settings until 1.1.72) (`SparrowNestService.UseRNestEngine`, saved as `SessionState.NestEngine`); seeds race as for Sparrow. On branch `rnest-rework` (not on main): a native strip search bounded by counted work, never the clock (`RNEST_WORK`, default 4e9), seeds ≥ 2 start from other good layouts; see `RNestEngine/HANDOVER.md` for state and measurements.
 
-- Build: `pwsh RNestEngineuild.ps1` (needs Rust), which copies the exe to `SparrowEngine`; the app project ships it when it is there and falls back to Sparrow when it is not.
+- Build: `pwsh RNestEngine\build.ps1` (needs Rust), which copies the exe to `SparrowEngine`; the app project ships it when it is there and falls back to Sparrow when it is not.
 - Description: `RNestEngine/README.md`. State, what was not checked and what to improve: `RNestEngine/HANDOVER.md`.
 - Not checked: the switch in the window, and the CI fixtures through RNest.
 - `engine-kit/` (2026-11-17, for a third-party engine): `TASK.md`, `ENGINE_PROTOCOL.md` (the `job.json` / `final_job.json` protocol), four real jobs, `bin/` with both engines, their answers at 300 iterations in `reference/`, `tools/check.mjs` (Node, no deps: demand, angles, strip height, overlaps deeper than 0.01, SVG) and `run-all.ps1` (runs an exe over the jobs, checks, compares the width with Sparrow's best; `-Set stress` runs `stress/`, two test jobs that hung engines, 60 s each). `compare-agents.ps1` measures every `agent/*` branch in one table.

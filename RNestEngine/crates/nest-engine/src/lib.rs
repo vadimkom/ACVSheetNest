@@ -73,9 +73,11 @@ pub struct Config {
     /// Iteration budget (`--max-iterations`).
     #[serde(default = "default_max_iterations")]
     pub max_iterations: u64,
-    /// Optional soft wall-clock limit in ms (returns best valid layout found so far).
+    /// Optional cap on search work (counted pair tests and candidate points, not
+    /// time): the strip search stops between steps once it is spent and returns
+    /// the best valid layout so far. The answer never depends on the clock.
     #[serde(default)]
-    pub time_limit_ms: Option<u64>,
+    pub work_limit: Option<u64>,
     /// Set to stop a running nest: it returns [`NestError::Cancelled`] soon after.
     #[serde(skip)]
     pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
@@ -108,7 +110,7 @@ impl Default for Config {
             reinsertion_passes: default_reinsertion_passes(),
             seed: 0,
             max_iterations: default_max_iterations(),
-            time_limit_ms: None,
+            work_limit: None,
             cancel: None,
         }
     }
@@ -266,6 +268,7 @@ mod rows;
 mod shrink;
 mod svgnest;
 mod fill;
+mod work;
 pub use fill::fill_sheet;
 
 pub use engine::nest;

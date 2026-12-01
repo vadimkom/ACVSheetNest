@@ -12,7 +12,7 @@ use crate::strip::{
 };
 use nest_geom::convex::convex_sat_penetration;
 use std::collections::HashMap;
-use std::time::Instant;
+use crate::work::Budget;
 
 pub(crate) fn part_penetration(
     va: &StripVariant,
@@ -22,6 +22,7 @@ pub(crate) fn part_penetration(
     bx: f64,
     by: f64,
 ) -> f64 {
+    crate::work::add(1);
     if ax + va.w <= bx + PLACEMENT_NOISE
         || bx + vb.w <= ax + PLACEMENT_NOISE
         || ay + va.h <= by + PLACEMENT_NOISE
@@ -40,6 +41,7 @@ pub(crate) fn part_penetration(
                 {
                     continue;
                 }
+                crate::work::add(ap.len() + bp.len());
                 let p = convex_sat_penetration(ap, ax, ay, bp, bx, by);
                 if p > PLACEMENT_NOISE {
                     total += p;
@@ -48,6 +50,7 @@ pub(crate) fn part_penetration(
         }
         return total;
     }
+    crate::work::add(va.work_local.len() + vb.work_local.len());
     if placements_too_close(
         &va.work_local,
         &[],
@@ -96,7 +99,7 @@ pub(crate) fn shrink_and_separate(
     types: &[StripPartType],
     seed: u64,
     max_iterations: u64,
-    deadline: Option<Instant>,
+    budget: &Budget,
     on_progress: &mut impl FnMut(f64, f64),
 ) {
     let n = best_placed.len();
@@ -119,7 +122,7 @@ pub(crate) fn shrink_and_separate(
     };
 
     while shrink_pct >= 0.0025 {
-        if deadline.is_some_and(|d| Instant::now() >= d) {
+        if budget.out() {
             break;
         }
         let target_w = best_w * (1.0 - shrink_pct);
@@ -141,7 +144,7 @@ pub(crate) fn shrink_and_separate(
         let mut last_moved: Option<usize> = None;
 
         for iter in 0..sep_iters {
-            if iter % 8 == 0 && deadline.is_some_and(|d| Instant::now() >= d) {
+            if iter % 8 == 0 && budget.out() {
                 break;
             }
             let conflicts = layout_conflicts(&cur, types);
@@ -154,8 +157,10 @@ pub(crate) fn shrink_and_separate(
                         *best_placed = cur;
                         let dens = (total_area / (w.max(1e-9) * strip_height)).clamp(0.0, 1.0);
                         on_progress(w, dens);
+                        // Only a real gain keeps the step: an equal width would
+                        // retry the same target for ever.
+                        resolved = true;
                     }
-                    resolved = true;
                     break;
                 }
             }

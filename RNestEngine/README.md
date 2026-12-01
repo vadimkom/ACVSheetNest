@@ -48,7 +48,7 @@ This builds the release exe and copies it to `SparrowEngine\rnest-sparrow.exe`.
 build the engine before the app. Without the file the app still works and uses
 Sparrow whatever the setting says.
 
-Tests: `cargo test --release --workspace` in `RNestEngine` (106 tests).
+Tests: `cargo test --release --workspace` in `RNestEngine` (109 tests).
 
 ## How SheetNest calls it
 
@@ -80,7 +80,8 @@ rnest-sparrow -i <job.json> [--max-iterations N] [-s SEED] [--workers N] [...]
 | `-x`, `--shrink-step`, `--max-fails`, `--compress-share`, `--compress-step`, `--no-improve-limit`, `--strike-limit`, `-t`, `-e`, `-c` | accepted for Sparrow CLI compatibility and ignored |
 
 Environment variables:
-- `RNEST_TIME_LIMIT_MS`: optional wall-clock safety limit in ms before returning the best layout found so far (default 55 000 ms for large jobs).
+- `RNEST_WORK`: cap on search work (pair tests, candidate points and no-fit polygon vertex pairs, counted the same on any PC and any `--workers`); once spent, the search stops between steps and returns the best layout so far. Default 4e9 (no kit job reaches 1.1e9); `0` lifts it. There is no clock limit: the same job and seed give the same layout on an idle or a busy PC.
+- `RNEST_WORK_LOG=1`: print the work a strip search used to stderr.
 - `RNEST_SVG=1`: write `output/final_<name>.svg` beside `final_<name>.json` (off by default to save I/O in production).
 - `RNEST_POPULATIONS`, `RNEST_GENERATIONS`, `RNEST_REFINE`: GA settings for multi-sheet `nest` calls.
 

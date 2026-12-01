@@ -350,3 +350,7 @@
 - **Rust тесты:** `cargo test --release --workspace` — **106 / 106** пройдены, 0 предупреждений.
 - **Детерминизм (`mixed113`, `-s 1 --workers 1`):** побитовое совпадение `placed_items` подтверждено (`SHA-256` совпадает).
 - **C# тесты (`DeepNestSharp.CiTests` с `SPARROW_EXE=SparrowEngine/rnest-sparrow.exe`):** целевой прогон (`FillSheetsFixture`, `PortaFixture`, `RowsLayoutFixture`, `CirclesFixture`, `NestExtentFixture`, `CornerPackFixture`, `LeftOverJobFixture`, `MixedCommonLine`) — **30 / 30 пройдены** (`0` ошибок, `0` пропущено, `1 мин 43 с`).
+
+## 6. После проверки (2026-12-01)
+
+Ревью Qoder и проверка Claude: лимит по часам заменён счётчиком работы, сиды ≥ 2 начинают с других хороших раскладок, деталь не ставится под запрещённым углом, ошибка Clipper считается «слишком близко», финальная проверка снимает перекрытия глубже допуска, ответ пишется через переименование. Подробности и замеры — в [HANDOVER.md](HANDOVER.md).

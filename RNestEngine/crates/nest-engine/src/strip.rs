@@ -20,7 +20,7 @@ use nest_nfp::{no_fit_polygon, Nfp};
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+use crate::work::{measured, Budget};
 
 #[derive(Debug, Clone)]
 pub struct StripItem {
@@ -158,24 +158,28 @@ impl StripNfpCache {
         lo * self.n - lo * lo.saturating_sub(1) / 2 + (hi - lo)
     }
 
-    fn warm(&self) {
+    /// Builds every pair up front for small jobs; returns the work it did.
+    fn warm(&self) -> u64 {
         if self.n > 80 {
-            return;
+            return 0;
         }
         let pairs: Vec<(usize, usize)> = (0..self.n)
             .flat_map(|a| (a..self.n).map(move |b| (a, b)))
             .collect();
-        let computed: Vec<(usize, usize, Arc<Vec<NfpPoly>>)> = pairs
+        let computed: Vec<(usize, usize, Arc<Vec<NfpPoly>>, u64)> = pairs
             .into_par_iter()
             .map(|(a, b)| {
-                let nfps = Arc::new(compute_outer_nfp(&self.variants[a], &self.variants[b]));
-                (a, b, nfps)
+                let (nfps, work) = measured(|| Arc::new(compute_outer_nfp(&self.variants[a], &self.variants[b])));
+                (a, b, nfps, work)
             })
             .collect();
-        for (a, b, nfps) in computed {
+        let mut work = 0u64;
+        for (a, b, nfps, w) in computed {
             let idx = self.tri_index(a, b);
             let _ = self.canonical[idx].set(nfps);
+            work = work.wrapping_add(w);
         }
+        work
     }
 
     pub(crate) fn get(&self, a: usize, b: usize) -> Arc<Vec<NfpPoly>> {
@@ -210,6 +214,9 @@ impl StripNfpCache {
 }
 
 fn compute_outer_nfp(a: &StripVariant, b: &StripVariant) -> Vec<NfpPoly> {
+    // Each pair is built once (lazily, by whichever task needs it first), so the
+    // work a parallel batch adds up to does not depend on the scheduling.
+    crate::work::add(NFP_WORK * a.work_local.len() * b.work_local.len());
     if a.is_convex && b.is_convex && !a.convex_pieces.is_empty() && !b.convex_pieces.is_empty() {
         let neg_b: Vec<SvgPoint> = b
             .convex_pieces[0]
@@ -398,6 +405,8 @@ fn build_types(strip_height: f64, items: &[StripItem], config: &Config) -> (Vec<
         };
 
         let mut variants: Vec<StripVariant> = Vec::new();
+        // Only the allowed angles (the free search set includes the four sides).
+        // A part that fits at none of them is not placed: never at a forbidden angle.
         for rot in rots {
             let rot_orig = ensure_ccw(&rotate_points(&orig_ccw, rot));
             let Some(ob) = bounds_of(&rot_orig) else { continue };
@@ -455,36 +464,6 @@ fn build_types(strip_height: f64, items: &[StripItem], config: &Config) -> (Vec<
             variants.push(var);
         }
 
-        if variants.is_empty() {
-            // Fallback: at least try 0 deg even if marginally at strip height.
-            let rot_orig = orig_ccw.clone();
-            if let Some(ob) = bounds_of(&rot_orig) {
-                let (dx, dy) = (-ob.min_x, -ob.min_y);
-                let orig_local = translate_points(&rot_orig, dx, dy);
-                let convex_raw = convex_decompose(&orig_local);
-                let is_convex = convex_raw.len() == 1;
-                let convex_pieces = convex_raw
-                    .into_iter()
-                    .filter_map(|p| bounds_of(&p).map(|b| (b, p)))
-                    .collect();
-                let shape_id = all_variants.len();
-                let var = StripVariant {
-                    shape_id,
-                    rotation: 0.0,
-                    rot_min: (ob.min_x, ob.min_y),
-                    work_local: orig_local.clone(),
-                    orig_local,
-                    convex_pieces,
-                    w: ob.width(),
-                    h: ob.height(),
-                    orig_area,
-                    is_convex,
-                };
-                all_variants.push(var.clone());
-                variants.push(var);
-            }
-        }
-
         if !variants.is_empty() {
             types.push(StripPartType {
                 item_id: item.id,
@@ -536,6 +515,7 @@ fn point_strictly_in_poly(poly: &[SvgPoint], x: f64, y: f64, eps: f64) -> bool {
 }
 
 pub(crate) fn pair_valid_fast(a: &StripVariant, ax: f64, ay: f64, b: &StripVariant, bx: f64, by: f64) -> bool {
+    crate::work::add(1);
     if ax + a.w <= bx + PLACEMENT_NOISE
         || bx + b.w <= ax + PLACEMENT_NOISE
         || ay + a.h <= by + PLACEMENT_NOISE
@@ -553,6 +533,7 @@ pub(crate) fn pair_valid_fast(a: &StripVariant, ax: f64, ay: f64, b: &StripVaria
                 {
                     continue;
                 }
+                crate::work::add(ap.len() + bp.len());
                 if convex_sat_overlap_depth(ap, ax, ay, bp, bx, by, PLACEMENT_NOISE) {
                     return false;
                 }
@@ -560,6 +541,7 @@ pub(crate) fn pair_valid_fast(a: &StripVariant, ax: f64, ay: f64, b: &StripVaria
         }
         return true;
     }
+    crate::work::add(a.work_local.len() + b.work_local.len());
     !placements_too_close(
         &a.work_local,
         &[],
@@ -628,6 +610,7 @@ fn collect_candidates(
 
     let very_large = placed.len() >= 160;
     let y_hi = max_y + 1e-6;
+    let mut scanned = 0usize;
     for &(px, py, ref nfps) in &active_nfps {
         for nfp in nfps.iter() {
             let n = nfp.points.len();
@@ -639,6 +622,7 @@ fn collect_candidates(
                 continue;
             }
             let step = if very_large && n > 16 { 2 } else { 1 };
+            scanned += n / step;
             for k in (0..n).step_by(step) {
                 let a = nfp.points[k];
                 let b = nfp.points[(k + 1) % n];
@@ -711,6 +695,7 @@ fn collect_candidates(
                         {
                             continue;
                         }
+                        scanned += n1.points.len() * n2.points.len();
                         for k in 0..n1.points.len() {
                             let u1 = n1.points[k];
                             let u2 = n1.points[(k + 1) % n1.points.len()];
@@ -747,6 +732,7 @@ fn collect_candidates(
     }
 
     // Filter points strictly inside any NFP right away before scoring (try_place_variant validates on exit).
+    scanned += pts.len() * active_nfps.len() / 4;
     if !very_large {
         pts.retain(|&(x, y)| {
             if x < -1e-6 || y < -1e-6 || y > y_hi {
@@ -768,6 +754,7 @@ fn collect_candidates(
         pts.retain(|&(x, y)| x >= -1e-6 && y >= -1e-6 && y <= y_hi);
     }
 
+    crate::work::add(scanned + pts.len());
     pts
 }
 
@@ -955,10 +942,10 @@ fn reinsert_strip(
     types: &[StripPartType],
     passes: usize,
     large_mode: bool,
-    deadline: Option<Instant>,
+    budget: &Budget,
 ) {
     for _ in 0..passes {
-        if deadline.is_some_and(|d| Instant::now() >= d) {
+        if budget.out() {
             break;
         }
         let cur_w = strip_width_of(placed);
@@ -968,7 +955,7 @@ fn reinsert_strip(
         let limit = order.len().min(if large_mode { 12 } else { 24 });
         let mut improved = false;
         for &idx in &order[..limit] {
-            if deadline.is_some_and(|d| Instant::now() >= d) {
+            if budget.out() {
                 break;
             }
             let old = placed[idx].clone();
@@ -1008,6 +995,48 @@ fn reinsert_strip(
         }
         compact_strip(placed, strip_height, types, 3);
     }
+}
+
+/// A finished layout a seed may start from: width, parts, gene, mode.
+type Start = (f64, Vec<PlacedPart>, Vec<(usize, Option<usize>)>, ScoreMode);
+
+/// How many of the best distinct layouts seeds 2, 3, ... start from in turn.
+const SEED_STARTS: usize = 4;
+
+/// Keeps the few narrowest layouts of distinct widths, first come first kept.
+fn add_start(starts: &mut Vec<Start>, w: f64, placed: &[PlacedPart], gene: &[(usize, Option<usize>)], mode: ScoreMode) {
+    if starts.iter().any(|s| (s.0 - w).abs() < 1e-4) {
+        return;
+    }
+    if starts.len() >= 2 * SEED_STARTS {
+        let (wi, ww) = starts
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (i, s.0))
+            .fold((0, f64::NEG_INFINITY), |a, b| if b.1 > a.1 { b } else { a });
+        if w >= ww {
+            return;
+        }
+        starts.remove(wi);
+    }
+    starts.push((w, placed.to_vec(), gene.to_vec(), mode));
+}
+
+/// Work units per vertex pair of a no-fit polygon build (calibrated on the kit
+/// against the time of the pair tests).
+const NFP_WORK: usize = 75;
+
+/// Attempts per parallel batch: fixed, so where the budget runs out does not
+/// depend on the machine.
+const ATTEMPT_CHUNK: usize = 8;
+
+/// Runs `f` over `items` in parallel and charges the summed work to `budget`.
+fn run_parallel<T: Sync, R: Send>(budget: &Budget, items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    budget.before_parallel();
+    let out: Vec<(R, u64)> = items.par_iter().map(|it| measured(|| f(it))).collect();
+    let work = out.iter().fold(0u64, |a, (_, w)| a.wrapping_add(*w));
+    budget.after_parallel(work);
+    out.into_iter().map(|(r, _)| r).collect()
 }
 
 fn run_attempt(
@@ -1122,6 +1151,42 @@ pub(crate) fn orig_layout_valid(placed: &[PlacedPart], types: &[StripPartType]) 
     true
 }
 
+/// Whether two placed original contours overlap deeper than the placement noise,
+/// the tolerance the search and SheetNest's own check allow. `polygons_overlap`
+/// alone is stricter: it also flags parts that only touch.
+fn overlap_beyond_noise(a: &[SvgPoint], b: &[SvgPoint]) -> bool {
+    const SCALE: f64 = 1e5;
+    if !polygons_overlap(a, b) {
+        return false;
+    }
+    match nest_clip::try_intersection_paths_at_scale(&[a.to_vec()], &[b.to_vec()], SCALE) {
+        None => true,
+        Some(pieces) => pieces.iter().any(|p| crate::geom::bites_deeper_than_at_scale(p, PLACEMENT_NOISE, SCALE)),
+    }
+}
+
+/// Keeps each part, in order, only if its original contour overlaps none kept
+/// before by more than the placement noise.
+fn drop_overlapping(placed: &mut Vec<PlacedPart>, types: &[StripPartType]) {
+    let mut kept: Vec<(PlacedPart, Bounds, Vec<SvgPoint>)> = Vec::with_capacity(placed.len());
+    for pl in placed.drain(..) {
+        let var = &types[pl.type_idx].variants[pl.var_idx];
+        let w = translate_points(&var.orig_local, pl.x, pl.y);
+        let Some(b) = bounds_of(&w) else { continue };
+        let clash = kept.iter().any(|(_, kb, kw)| {
+            !(b.max_x <= kb.min_x + 1e-4
+                || kb.max_x <= b.min_x + 1e-4
+                || b.max_y <= kb.min_y + 1e-4
+                || kb.max_y <= b.min_y + 1e-4)
+                && overlap_beyond_noise(&w, kw)
+        });
+        if !clash {
+            kept.push((pl, b, w));
+        }
+    }
+    placed.extend(kept.into_iter().map(|(p, _, _)| p));
+}
+
 pub fn nest_strip(
     strip_height: f64,
     items: &[StripItem],
@@ -1140,9 +1205,7 @@ pub fn nest_strip(
         });
     }
 
-    let deadline = config
-        .time_limit_ms
-        .map(|ms| Instant::now() + std::time::Duration::from_millis(ms));
+    let budget = Budget::new(config.work_limit);
 
     let (types, all_variants) = build_types(strip_height, items, config);
     if types.is_empty() {
@@ -1151,7 +1214,9 @@ pub fn nest_strip(
     let total_area: f64 = types.iter().map(|t| t.area * t.demand as f64).sum();
 
     let cache = StripNfpCache::new(all_variants);
-    cache.warm();
+    budget.before_parallel();
+    let warm_work = cache.warm();
+    budget.after_parallel(warm_work);
 
     let mut base_expanded: Vec<usize> = Vec::with_capacity(total_demand);
     for (ti, t) in types.iter().enumerate() {
@@ -1164,7 +1229,7 @@ pub fn nest_strip(
     let very_large = n_parts >= 200;
 
     if very_large {
-        let rows_cands = crate::rows::try_rows_strip(strip_height, &types, &cache, large_mode, deadline);
+        let rows_cands = crate::rows::try_rows_strip(strip_height, &types, &cache, large_mode, &budget);
         if let Some((w, placed)) = rows_cands.into_iter().find(|(_, p)| p.len() == n_parts) {
             let dens = (total_area / (w.max(1e-9) * strip_height)).clamp(0.0, 1.0);
             if dens >= 0.70 && orig_layout_valid(&placed, &types) {
@@ -1330,23 +1395,30 @@ pub fn nest_strip(
         5
     };
 
-    // Evaluate constructive portfolio in parallel chunks so we respect time_limit_ms cleanly.
-    let chunk_size = rayon::current_num_threads().max(1) * 2;
+    // Evaluate the constructive portfolio in parallel chunks of a fixed size, so the
+    // work budget runs out at the same attempt whatever the number of threads.
+    let chunk_size = ATTEMPT_CHUNK;
     let mut best: Option<(f64, Vec<PlacedPart>, Vec<(usize, Option<usize>)>, ScoreMode)> = None;
     let mut constructive_best: Option<(f64, Vec<(usize, Option<usize>)>, ScoreMode)> = None;
+    // Seeds 2 and up start the improvement steps from another of the good
+    // layouts, so a race of seeds tries several starts (seed 1 is unchanged).
+    let diversify = !draft && !very_large && config.seed >= 2;
+    let mut starts: Vec<Start> = Vec::new();
 
     for chunk in uniq_attempts.chunks(chunk_size) {
-        if best.is_some() && deadline.is_some_and(|d| Instant::now() >= d) {
+        if best.is_some() && budget.out() {
             break;
         }
-        let results: Vec<(f64, Vec<PlacedPart>)> = chunk
-            .par_iter()
-            .map(|(gene, mode)| run_attempt(gene, None, strip_height, *mode, &cache, &types, compact_passes, large_mode))
-            .collect();
+        let results = run_parallel(&budget, chunk, |(gene, mode)| {
+            run_attempt(gene, None, strip_height, *mode, &cache, &types, compact_passes, large_mode)
+        });
 
         for ((gene, mode), (w, placed)) in chunk.iter().zip(results) {
             if placed.len() != n_parts {
                 continue;
+            }
+            if diversify {
+                add_start(&mut starts, w, &placed, gene, *mode);
             }
             if constructive_best.as_ref().is_none_or(|b| w < b.0 - 1e-6) {
                 constructive_best = Some((w, gene.clone(), *mode));
@@ -1360,7 +1432,7 @@ pub fn nest_strip(
     }
 
     // Restricted axial-only and OBB-only attempts for free-rotation jobs.
-    if types.iter().any(|t| t.has_free_angles) && deadline.is_none_or(|d| Instant::now() < d) {
+    if types.iter().any(|t| t.has_free_angles) && !budget.out() {
         let near = |a: f64, b: f64| -> bool {
             let d = (a - b).rem_euclid(360.0);
             d.min(360.0 - d) <= 1.5
@@ -1400,14 +1472,14 @@ pub fn nest_strip(
                 }
             }
         }
-        let results: Vec<(f64, Vec<PlacedPart>)> = restricted
-            .par_iter()
-            .map(|(gene, mode, sets)| {
-                run_attempt(gene, Some(sets.as_slice()), strip_height, *mode, &cache, &types, compact_passes, large_mode)
-            })
-            .collect();
+        let results = run_parallel(&budget, &restricted, |(gene, mode, sets)| {
+            run_attempt(gene, Some(sets.as_slice()), strip_height, *mode, &cache, &types, compact_passes, large_mode)
+        });
         for ((gene, mode, _), (w, placed)) in restricted.into_iter().zip(results) {
             if placed.len() == n_parts {
+                if diversify {
+                    add_start(&mut starts, w, &placed, &gene, mode);
+                }
                 if constructive_best.as_ref().is_none_or(|b| w < b.0 - 1e-6) {
                     constructive_best = Some((w, gene.clone(), mode));
                 }
@@ -1421,8 +1493,12 @@ pub fn nest_strip(
     }
 
     // Regular 180-degree pair/row tiling & near-rectangular skyline candidates.
-    if deadline.is_none_or(|d| Instant::now() < d) {
+    if !budget.out() {
         if let Some((w, placed)) = crate::rows::try_skyline_strip(strip_height, &types, &cache, large_mode) {
+            if diversify && placed.len() == n_parts {
+                let g: Vec<(usize, Option<usize>)> = sort_orders[0].iter().map(|&t| (t, None)).collect();
+                add_start(&mut starts, w, &placed, &g, ScoreMode::MinMaxX);
+            }
             if placed.len() == n_parts && best.as_ref().is_none_or(|b| w < b.0 - 1e-6) {
                 let dens = (total_area / (w.max(1e-9) * strip_height)).clamp(0.0, 1.0);
                 on_progress(w, dens);
@@ -1430,8 +1506,12 @@ pub fn nest_strip(
                 best = Some((w, placed, g, ScoreMode::MinMaxX));
             }
         }
-        if !draft && deadline.is_none_or(|d| Instant::now() < d) {
-            for (w, placed) in crate::rows::try_rows_strip(strip_height, &types, &cache, large_mode, deadline) {
+        if !draft && !budget.out() {
+            for (w, placed) in crate::rows::try_rows_strip(strip_height, &types, &cache, large_mode, &budget) {
+                if diversify && placed.len() == n_parts {
+                    let g: Vec<(usize, Option<usize>)> = sort_orders[0].iter().map(|&t| (t, None)).collect();
+                    add_start(&mut starts, w, &placed, &g, ScoreMode::MinMaxX);
+                }
                 if placed.len() == n_parts && best.as_ref().is_none_or(|b| w < b.0 - 1e-6) {
                     let dens = (total_area / (w.max(1e-9) * strip_height)).clamp(0.0, 1.0);
                     on_progress(w, dens);
@@ -1442,8 +1522,23 @@ pub fn nest_strip(
         }
     }
 
+    // Seed s >= 2 takes the ((s - 1) mod 4)-th best distinct layout as its start;
+    // the best one stays the floor of what it returns.
+    let mut floor: Option<(f64, Vec<PlacedPart>)> = None;
+    if diversify && starts.len() > 1 {
+        starts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let k = ((config.seed - 1) % starts.len().min(SEED_STARTS) as u64) as usize;
+        if k > 0 {
+            let (w, placed, gene, mode) = starts.swap_remove(k);
+            floor = best.take().map(|b| (b.0, b.1));
+            constructive_best = Some((w, gene.clone(), mode));
+            best = Some((w, placed, gene, mode));
+        }
+    }
+    drop(starts);
+
     // Seeded local search perturbations around the best constructive gene.
-    if !draft && !very_large && best.is_some() && deadline.is_none_or(|d| Instant::now() < d) {
+    if !draft && !very_large && best.is_some() && !budget.out() {
         let mut extra_budget = if config.max_iterations > 400 { 32 } else { 16 };
         if n_parts > 40 {
             extra_budget = (extra_budget * 40 / n_parts).max(4);
@@ -1495,13 +1590,12 @@ pub fn nest_strip(
         }
 
         for chunk in mut_attempts.chunks(chunk_size) {
-            if deadline.is_some_and(|d| Instant::now() >= d) {
+            if budget.out() {
                 break;
             }
-            let results: Vec<(f64, Vec<PlacedPart>)> = chunk
-                .par_iter()
-                .map(|(gene, mode)| run_attempt(gene, None, strip_height, *mode, &cache, &types, compact_passes, large_mode))
-                .collect();
+            let results = run_parallel(&budget, chunk, |(gene, mode)| {
+                run_attempt(gene, None, strip_height, *mode, &cache, &types, compact_passes, large_mode)
+            });
             for ((gene, mode), (w, placed)) in chunk.iter().zip(results) {
                 if placed.len() != n_parts {
                     continue;
@@ -1525,7 +1619,7 @@ pub fn nest_strip(
         });
     };
 
-    if !draft && !very_large && deadline.is_none_or(|d| Instant::now() < d) {
+    if !draft && !very_large && !budget.out() {
         let reinsert_passes = if config.max_iterations > 400 { 3 } else { 2 };
         let prev_w = strip_width_of(&best_placed);
         reinsert_strip(
@@ -1535,7 +1629,7 @@ pub fn nest_strip(
             &types,
             reinsert_passes,
             large_mode,
-            deadline,
+            &budget,
         );
         let new_w = strip_width_of(&best_placed);
         if new_w < prev_w - 1e-4 {
@@ -1544,7 +1638,7 @@ pub fn nest_strip(
         }
     }
 
-    if !draft && n_parts <= 120 && deadline.is_none_or(|d| Instant::now() < d) {
+    if !draft && n_parts <= 120 && !budget.out() {
         crate::shrink::shrink_and_separate(
             &mut best_placed,
             strip_height,
@@ -1553,15 +1647,99 @@ pub fn nest_strip(
             &types,
             config.seed,
             config.max_iterations,
-            deadline,
+            &budget,
             &mut on_progress,
         );
     }
 
-    if !orig_layout_valid(&best_placed, &types) {
-        // Should never happen because work_local ⊇ orig_local, but keep a hard safety guard.
-        compact_strip(&mut best_placed, strip_height, &types, 1);
+    if let Some((fw, fp)) = floor {
+        if fw < strip_width_of(&best_placed) - 1e-6 {
+            best_placed = fp;
+        }
     }
 
+    if !orig_layout_valid(&best_placed, &types) {
+        // Should never happen (every position is tested on work_local ⊇ orig_local),
+        // but a layout with an overlap must never leave the engine: the parts that
+        // overlap one laid before them are left off, and the host lays them again.
+        let before = best_placed.len();
+        drop_overlapping(&mut best_placed, &types);
+        if best_placed.len() < before {
+            eprintln!("rnest: {} overlapping part(s) left off", before - best_placed.len());
+        }
+    }
+
+    if std::env::var_os("RNEST_WORK_LOG").is_some() {
+        eprintln!("rnest work: {}", budget.used());
+    }
     Ok(verify_and_build_result(&best_placed, strip_height, &types))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{nest_strip, StripItem};
+    use crate::Config;
+    use nest_geom::SvgPoint;
+
+    fn rect(w: f64, h: f64) -> Vec<SvgPoint> {
+        vec![
+            SvgPoint::new(0.0, 0.0),
+            SvgPoint::new(w, 0.0),
+            SvgPoint::new(w, h),
+            SvgPoint::new(0.0, h),
+        ]
+    }
+
+    #[test]
+    fn touching_or_within_noise_is_not_an_overlap() {
+        let a = rect(10.0, 10.0);
+        let at = |dx: f64| -> Vec<SvgPoint> { rect(10.0, 10.0).iter().map(|p| SvgPoint::new(p.x + dx, p.y)).collect() };
+        assert!(!super::overlap_beyond_noise(&a, &at(10.0)), "touching");
+        assert!(!super::overlap_beyond_noise(&a, &at(10.0 - 5e-5)), "half the noise deep");
+        assert!(super::overlap_beyond_noise(&a, &at(10.0 - 1e-3)), "ten times the noise deep");
+    }
+
+    #[test]
+    fn a_part_that_fits_only_at_a_forbidden_angle_is_left_off() {
+        // 100 × 10 allowed only at 90°: 100 tall, the strip is 50. At 0° it
+        // would fit, but 0° is not allowed.
+        let items = vec![
+            StripItem { id: 0, demand: 1, outer: rect(100.0, 10.0), allowed_orientations: Some(vec![90.0]) },
+            StripItem { id: 1, demand: 3, outer: rect(20.0, 20.0), allowed_orientations: Some(vec![0.0]) },
+        ];
+        let cfg = Config { seed: 1, ..Config::default() };
+        let res = nest_strip(50.0, &items, &cfg, |_, _| {}).expect("nest_strip");
+        assert!(res.placements.iter().all(|p| p.item_id == 1), "the 100 × 10 part went on at a forbidden angle");
+        assert_eq!(res.placements.len(), 3);
+    }
+
+    fn l_job() -> Vec<StripItem> {
+        let l = vec![
+            SvgPoint::new(0.0, 0.0),
+            SvgPoint::new(200.0, 0.0),
+            SvgPoint::new(200.0, 50.0),
+            SvgPoint::new(50.0, 50.0),
+            SvgPoint::new(50.0, 150.0),
+            SvgPoint::new(0.0, 150.0),
+        ];
+        vec![StripItem { id: 0, demand: 12, outer: l, allowed_orientations: Some(vec![0.0, 90.0, 180.0, 270.0]) }]
+    }
+
+    fn run(threads: usize, work_limit: Option<u64>) -> Vec<(f64, [f64; 2])> {
+        let cfg = Config { seed: 3, max_iterations: 300, work_limit, ..Config::default() };
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+        let res = pool.install(|| nest_strip(490.0, &l_job(), &cfg, |_, _| {})).expect("nest_strip");
+        res.placements.iter().map(|p| (p.rotation, p.translation)).collect()
+    }
+
+    #[test]
+    fn a_spent_work_budget_gives_the_same_layout_on_any_number_of_threads() {
+        for limit in [Some(200_000), Some(2_000_000), None] {
+            let one = run(1, limit);
+            assert_eq!(one.len(), 12);
+            for threads in [2, 5, 8] {
+                assert_eq!(run(threads, limit), one, "limit {limit:?}, {threads} threads");
+            }
+        }
+    }
 }

@@ -160,8 +160,7 @@ fn run() -> Result<(), String> {
         });
         std::fs::create_dir_all("output").map_err(|e| format!("cannot create output: {e}"))?;
         let path = format!("output/final_{name}.json");
-        std::fs::write(&path, serde_json::to_string(&out).unwrap_or_default())
-            .map_err(|e| format!("cannot write {path}: {e}"))?;
+        write_whole(&path, &serde_json::to_string(&out).unwrap_or_default())?;
         return Ok(());
     }
 
@@ -169,7 +168,13 @@ fn run() -> Result<(), String> {
         spacing: 0.0,
         seed: args.seed,
         max_iterations: args.max_iterations.unwrap_or(300),
-        time_limit_ms: Some(env_u64("RNEST_TIME_LIMIT_MS").unwrap_or(45_000)),
+        // Bounded by work, never by the clock: the same job and seed give the
+        // same layout on any PC, busy or idle. RNEST_WORK=0 lifts the cap.
+        work_limit: match env_u64("RNEST_WORK") {
+            Some(0) => None,
+            Some(v) => Some(v),
+            None => Some(DEFAULT_WORK),
+        },
         ..Config::default()
     };
 
@@ -247,10 +252,20 @@ fn run() -> Result<(), String> {
         );
     }
     let path = format!("output/final_{name}.json");
-    std::fs::write(&path, serde_json::to_string(&out).unwrap_or_default())
-        .map_err(|e| format!("cannot write {path}: {e}"))?;
+    write_whole(&path, &serde_json::to_string(&out).unwrap_or_default())?;
     Ok(())
 }
+
+/// Writes the answer to a side file and renames it into place, so a crash
+/// mid-write never leaves a cut-off `final_*.json` for the host to read.
+fn write_whole(path: &str, text: &str) -> Result<(), String> {
+    let tmp = format!("{path}.part");
+    std::fs::write(&tmp, text).map_err(|e| format!("cannot write {tmp}: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("cannot rename {tmp} to {path}: {e}"))
+}
+
+/// Default work cap of one strip search (see `Config::work_limit`).
+const DEFAULT_WORK: u64 = 4_000_000_000;
 
 fn main() {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {

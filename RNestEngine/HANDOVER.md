@@ -1,130 +1,95 @@
 # RNest engine: handover
 
-State on 2026-11-12. What the engine is and how it is called is in
-[README.md](README.md); this file is what is done, what was not checked, and
-what to improve.
+State on 2026-12-01, branch `rnest-rework`. What the engine is and how it is
+called is in [README.md](README.md); the November review and rework plan with
+its measurements is in [NEON.md](NEON.md). This file is what is done, what was
+not checked, and what is left.
 
 ## State
 
-- The engine builds and its 95 tests pass in this folder (`cargo test --release --workspace`).
-- `rnest-sparrow.exe` runs the same `job.json` as `sparrow.exe` and writes the
-  same solution file. Compared on five jobs (table in the README): Sparrow is
-  0.1 to 12.7 % denser, RNest 1.5 to 30 times faster.
-- SheetNest builds with the switch (Advanced Settings → Nesting engine), and
-  both exes land in the output folder. WiX harvests the whole publish folder,
-  so the installer takes `rnest-sparrow.exe` along when it is in
-  `SparrowEngine` at build time.
-- Nothing is committed.
+- `rnest-sparrow.exe` packs a strip natively (`nest_engine::strip::nest_strip`),
+  one call per try: no outer bisection over sheet lengths.
+- `-s` diversifies, `--workers` bounds the thread pool, free rotation uses
+  canonical angles (four sides, OBB, longest hull edges). Progress lines
+  (`dens:`) are printed on each improvement.
+- SheetNest races seeds for RNest as for Sparrow (`NestTries`; the old
+  `if (UseRNestEngine) return 1;` is gone). Seeds start at 1.
+- `cargo test --release --workspace`: 109 tests.
+
+### Bounded by work, not by the clock (2026-12-01)
+
+The 45 s wall-clock limit (`RNEST_TIME_LIMIT_MS`) is gone: on a busy PC the
+same seed gave another layout. The strip search now counts work
+(`nest-engine/src/work.rs`): pair tests, candidate points, and no-fit polygon
+vertex pairs (×75, `NFP_WORK`). Parallel attempts report their own work and
+the main flow charges the sum, and chunks have a fixed size (8), so the point
+where the cap is reached is the same for any `--workers` and any load
+(`strip::tests::a_spent_work_budget_gives_the_same_layout_on_any_number_of_threads`).
+Default cap 4e9 (`RNEST_WORK`, `0` lifts it); the kit's largest job uses
+0.93e9 (mixed113, 12 s at 8 threads). Medium jobs (120–170 parts, the kit
+jobs repeated, where neither the ≥ 200 rows path nor the small-job limits
+apply) use 0.45–2.4e9: arcs12-free ×10 2.36e9 in 30 s, mixed113 ×1.5 1.99e9 in
+20 s, at 8 threads on the Ryzen 5600; none reaches the cap. Seed 1 gives byte-identical layouts to
+1bcb904 on all 16 kit jobs, at 1 and at 8 workers.
+
+### Seeds that differ (2026-12-01)
+
+Seeds 0 and 1 run as before. Seed s ≥ 2 starts reinsertion, mutations and
+shrink-and-separate from the ((s − 1) mod 4)-th narrowest distinct layout of
+the constructive phase, and never returns a layout wider than the best
+constructive one. On the kit, seeds 1–8 now give 2–6 different layouts on 9 of
+16 jobs (before: 4 of 16), and the race finds narrower ones: arcs18 580.7
+(seed 1: 591.0), mixed113 1242.7 (1245.7), mixed48 674.7 (675.7), free6 66.6
+(69.3). Rectangle-like jobs (porta, test1, tiny*, cl30, arcs12) still converge
+to one layout.
+
+### Safety fixes after Qoder's review (2026-12-01)
+
+- A part never goes on at an angle it does not allow. The fallback that added
+  a 0° variant when no allowed angle fitted is gone; such a part is left off
+  (`a_part_that_fits_only_at_a_forbidden_angle_is_left_off`).
+- A Clipper error in `placements_too_close` counts as too close (it counted as
+  clear).
+- The final check drops the parts that overlap one laid before them deeper
+  than the placement noise (1e-4, as the search and SheetNest allow), and says
+  so on stderr; before, it only compacted, which removes no overlap. The strict
+  `orig_layout_valid` it starts from also flags parts that merely touch: on
+  arcs12-free ×10 it failed with 0 to 5e-3 mm² overlaps, all within the noise,
+  and a first version that dropped on it left 8 of 120 parts off. No kit or
+  medium job has an overlap beyond the noise.
+- `final_<name>.json` is written to a side file and renamed into place.
+- Shrink-and-separate no longer retries the same target for ever when a
+  resolved step is no narrower.
+
+Checked and not changed: the bounding-box NFP of last resort is wider than the
+real one, so it is safe; C# sends unique ids and seeds from 1; the released
+exe's hash differs from a fresh build because MSVC builds are not byte
+reproducible (the layouts are identical).
 
 ## Not checked
 
-- **SheetNest end to end through RNest.** The fixtures `FillSheetsFixture`,
-  `LeftOverJobFixture`, `NestExtentFixture` and `CornerPackFixture` were started
-  with `SPARROW_EXE` pointing at `rnest-sparrow.exe`; the first run hung: the
-  genetic search waited forever on a job of one part (fixed, with a test). The
-  rerun passed, 11 of 11 in 3.9 minutes (two `NestExtentFixture` tests ended in
-  under a millisecond, so they likely did not nest anything). Those fixtures race eight
-  seeds, which is eight identical runs for this engine.
-- **The switch in the window** was not opened or clicked. The saved setting,
-  the fallback to Sparrow when the exe is missing, and the single try were only
-  read in the code.
-- **Common-line cutting, fill-up, shaped sheets, tail repack with RNest**: not
-  run. The common-line benches pin values that came from Sparrow layouts and
-  will not hold for another engine.
-- **Free rotation and holes**: no job with free rotation was compared.
-- The comparison used outlines without the spacing shell and one seed of
-  Sparrow at 600 iterations. SheetNest itself races several seeds and keeps the
-  best, so in the app Sparrow's lead is likely a little larger than in the table.
-- Installer and update: no MSI was built with the new exe.
+- App suite with this exe: 562/571 (3.4 min). The 7 Kolena / common-cut
+  failures of old RNest remain; new: `PortaFixture.SixteenPanelsGoOnTwoSheets`
+  with Nest at seed offset 200 places 15 of 16. Cause on the host side: on the
+  first sheet try 203 now lays another layout (strip 2510 instead of 2505); it
+  keeps 8 of 9 parts as the others do, but leaves a 1915 strip off instead of a
+  panel, and `SparrowNestService.PickBest` breaks the tie on count by the
+  shorter extent, not by the part area kept. The strip then does not fit on the
+  second sheet. Before, all seeds converged to one layout, which hid it.
+  Fix in the host (prefer more part area at equal count) or accept.
+- The J4125 (4 threads): work-bounded runs take about 3× the Ryzen's time.
+- The C# side still reads `final_job.json` without looking at the exit code
+  (all engines).
 
-## What to improve
+## Left
 
-Ordered by what it would buy.
-
-### 1. A strip mode inside the engine
-
-Today the adapter runs the whole engine 2 to 14 times to find the shortest
-sheet that takes all parts, because the engine lays rows along the long side of
-a sheet and has no notion of "as short as possible". A native mode (fixed
-height, minimise the length used, score a layout by its extent) would cut most
-of RNest's time on hard jobs and should also pack tighter, since the search
-would optimise the real target instead of "does it fit".
-
-### 2. Close the density gap
-
-The gap is small on parts with straight sides (0.1 to 3 %) and large on shaped
-parts that interlock (11 to 13 %). What Sparrow does and RNest does not:
-
-- **Compaction as a search.** RNest slides parts along the axes and re-inserts
-  single parts. Sparrow shrinks the strip and resolves the overlaps that
-  appear. A pass of that kind after placement (shrink, separate, repeat until
-  it fails) is the most direct way to the missing percent.
-- **Pairs.** Two shaped parts turned 180° into each other often make a near
-  rectangle. Find such pairs once per shape and place them as one unit.
-- **More candidates along edges.** Candidates are NFP vertices and crossings;
-  sliding a part along an NFP edge to the best point is not searched.
-
-### 3. A random seed
-
-The engine is deterministic and ignores `-s`, so SheetNest's race of seeds
-buys nothing and is cut to one try. With a seed that changes the part order or
-the genetic search, several tries would give different nests and the existing
-best-of-N machinery in `PackOneSheet` would work for RNest as it does for
-Sparrow. Keep each seed reproducible.
-
-### 4. Free rotation
-
-A part with no `allowed_orientations` may take any angle; RNest tries 0, 90,
-180 and 270. Add at least the angles that lay the part's longest edge along
-the strip, and a finer step (15° or so) at the thorough effort.
-
-### 5. Honest effort and progress
-
-- `--max-iterations` only switches between two search sizes. Map SheetNest's
-  three efforts (Fast, Normal, Best) to real budgets, measured on the shop
-  jobs, so that Best is worth its time.
-- `--workers` is ignored; rayon takes every core. SheetNest runs several
-  engines at once and counts on each keeping to its threads.
-- One `dens:` line is printed at the end. Print one per improvement so the
-  progress bar moves during a long run.
-
-### 6. Use the engine's own sheet logic
-
-Through Sparrow's interface RNest is only a strip packer; SheetNest does the
-sheets, priorities, offcuts, fill-up and hole filling around it. The engine
-has its own: several sheets with stock priority, offcuts of any shape with
-holes, parts already on a sheet, part priority, mirrored copies, row filling.
-A second, native job format (parts with holes, the real stock, the settings →
-placements per sheet) would let SheetNest hand RNest the whole job. This is a
-large change on the C# side (`SparrowNestService` is 6700 lines built around a
-strip packer) and is only worth it once RNest wins on quality.
-
-### 7. Holes in the job
-
-The job carries outlines only, so RNest never puts a part into another part's
-hole; SheetNest fills holes itself afterwards. If the job format gains holes
-(point 6), the engine can do it during placement.
-
-### 8. Smaller things
-
-- The label "Nesting engine" and its tooltip are English only; add them to the
-  seven `Strings.*.resx`.
-- Show which engine made a nest (status bar or report), so two results can be
-  told apart.
-- The Auto text of "Parallel searches" describes Sparrow's race; with RNest
-  one engine runs and uses all cores.
-- `build.ps1` is a manual step. Either call it from `package.ps1` or commit the
-  built exe as `sparrow.exe` is committed.
-- Dead-code warnings in `nest-nfp` (`PolyPoint`, `Poly`).
-- A regression test for the adapter: a small `job.json`, checked for all parts
-  placed, no overlaps, and the mapped contours matching the placed ones.
-- A bench script that runs a folder of jobs through both engines and prints
-  the table in the README, so a change to either engine can be measured.
-
-## Ideas kept from the Rust rewrite
-
-- Full edge-slide and contact heuristics as in `PartPlacementWorker`.
-- Feasible region updated incrementally instead of rebuilt per placement.
-- NFP cache keyed by a full geometry hash; today it is a quantised signature.
-- Compaction is the largest cost on big jobs (about 30 s of CPU on 50 parts).
-- Merged cut length and common-line placement inside the engine.
+- `clip_factor` 10 in the non-convex fallback of `pair_valid_fast` and
+  `part_penetration` is coarser than `Config.clipper_scale`; the final check
+  now catches what it lets through.
+- ≥ 200 parts: rows mode 1 without compaction was never measured against the
+  full search.
+- `cargo clippy -D warnings` and `cargo fmt --check` fail across the
+  workspace.
+- A native job format (holes, real stock, several sheets) so SheetNest could
+  hand RNest the whole job: a large C# change, only worth it once RNest wins on
+  quality.

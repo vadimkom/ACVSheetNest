@@ -5,7 +5,7 @@ use crate::strip::{
     compact_strip, is_valid_strip_pos, pair_valid_fast, place_part_strip, strip_width_of,
     PlacedPart, ScoreMode, StripNfpCache, StripPartType,
 };
-use std::time::Instant;
+use crate::work::Budget;
 
 #[derive(Clone)]
 struct PairUnit {
@@ -352,7 +352,7 @@ pub(crate) fn try_rows_strip(
     types: &[StripPartType],
     cache: &StripNfpCache,
     large_mode: bool,
-    deadline: Option<Instant>,
+    budget: &Budget,
 ) -> Vec<(f64, Vec<PlacedPart>)> {
     if types.is_empty() || types.len() > 4 {
         return Vec::new();
@@ -405,7 +405,7 @@ pub(crate) fn try_rows_strip(
 
     let mut candidates: Vec<(f64, Vec<PlacedPart>)> = Vec::new();
     for order in &orders {
-        if deadline.is_some_and(|d| Instant::now() >= d) {
+        if budget.out() {
             break;
         }
         let m0_count = type_motifs[order[0]].len().min(4);
