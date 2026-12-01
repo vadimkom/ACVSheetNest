@@ -1161,7 +1161,10 @@ fn overlap_beyond_noise(a: &[SvgPoint], b: &[SvgPoint]) -> bool {
     }
     match nest_clip::try_intersection_paths_at_scale(&[a.to_vec()], &[b.to_vec()], SCALE) {
         None => true,
-        Some(pieces) => pieces.iter().any(|p| crate::geom::bites_deeper_than_at_scale(p, PLACEMENT_NOISE, SCALE)),
+        // The search itself lays parts up to the noise deep, and a long sliver exactly
+        // that deep measured over the limit in the last bits (stoika: 1 to 5 of 68
+        // parts left off), so only twice the noise counts as a real overlap.
+        Some(pieces) => pieces.iter().any(|p| crate::geom::bites_deeper_than_at_scale(p, 2.0 * PLACEMENT_NOISE, SCALE)),
     }
 }
 
@@ -1700,7 +1703,12 @@ mod tests {
         let at = |dx: f64| -> Vec<SvgPoint> { rect(10.0, 10.0).iter().map(|p| SvgPoint::new(p.x + dx, p.y)).collect() };
         assert!(!super::overlap_beyond_noise(&a, &at(10.0)), "touching");
         assert!(!super::overlap_beyond_noise(&a, &at(10.0 - 5e-5)), "half the noise deep");
+        assert!(!super::overlap_beyond_noise(&a, &at(10.0 - 1e-4)), "exactly the noise deep");
         assert!(super::overlap_beyond_noise(&a, &at(10.0 - 1e-3)), "ten times the noise deep");
+        // A long sliver exactly the noise deep, as the search lays it on stoika.
+        let long = rect(400.0, 10.0);
+        let above: Vec<SvgPoint> = rect(400.0, 10.0).iter().map(|p| SvgPoint::new(p.x, p.y + 10.0 - 1e-4)).collect();
+        assert!(!super::overlap_beyond_noise(&long, &above), "a 400 long sliver the noise deep");
     }
 
     #[test]

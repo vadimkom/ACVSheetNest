@@ -59,8 +59,12 @@ to one layout.
   so on stderr; before, it only compacted, which removes no overlap. The strict
   `orig_layout_valid` it starts from also flags parts that merely touch: on
   arcs12-free ×10 it failed with 0 to 5e-3 mm² overlaps, all within the noise,
-  and a first version that dropped on it left 8 of 120 parts off. No kit or
-  medium job has an overlap beyond the noise.
+  and a first version that dropped on it left 8 of 120 parts off. The
+  threshold is twice the noise: at once the noise, long slivers exactly 1e-4
+  deep that the search lays on stoika measured over it in the last bits, and
+  every seed left 1 to 5 of 68 parts off (1.1.102; found by `check.mjs`, since
+  the kit comparison looked at widths only). Now all 128 kit answers (seeds
+  1–8) pass `check.mjs` with every part on, widths unchanged.
 - `final_<name>.json` is written to a side file and renamed into place.
 - Shrink-and-separate no longer retries the same target for ever when a
   resolved step is no narrower.
