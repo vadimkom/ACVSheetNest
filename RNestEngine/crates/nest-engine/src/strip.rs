@@ -22,6 +22,15 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use crate::work::{measured, Budget};
 
+/// How far a part may stand over the strip's top and still fit. One value for
+/// every check: a part `build_types` keeps must be placeable, or every attempt
+/// fails and the run ends without an answer (a part 5e-7 too tall did).
+pub(crate) const HEIGHT_TOL: f64 = 1e-6;
+
+/// From this many parts on the strip, candidates take every other edge of a
+/// large no-fit polygon and skip the pocket crossings (`collect_candidates`).
+const THIN_CANDIDATES_FROM: usize = 160;
+
 #[derive(Debug, Clone)]
 pub struct StripItem {
     pub id: usize,
@@ -410,7 +419,7 @@ fn build_types(strip_height: f64, items: &[StripItem], config: &Config) -> (Vec<
         for rot in rots {
             let rot_orig = ensure_ccw(&rotate_points(&orig_ccw, rot));
             let Some(ob) = bounds_of(&rot_orig) else { continue };
-            if ob.height() > strip_height + 1e-6 {
+            if ob.height() > strip_height + HEIGHT_TOL {
                 continue;
             }
             let diag = ob.width().hypot(ob.height()).max(1.0);
@@ -420,7 +429,7 @@ fn build_types(strip_height: f64, items: &[StripItem], config: &Config) -> (Vec<
                 for scale in [1.0, 0.35, 0.1] {
                     let cand = simplify_outer_conservative(&rot_orig, 40, base_tol * scale);
                     if let Some(wb) = bounds_of(&cand) {
-                        if wb.height() <= strip_height + 1e-6 {
+                        if wb.height() <= strip_height + HEIGHT_TOL {
                             work = cand;
                             break;
                         }
@@ -564,7 +573,7 @@ pub(crate) fn is_valid_strip_pos(
     skip_idx: Option<usize>,
     types: &[StripPartType],
 ) -> bool {
-    if x < -1e-7 || y < -1e-7 || y + var.h > strip_height + 1e-7 {
+    if x < -1e-7 || y < -1e-7 || y + var.h > strip_height + HEIGHT_TOL {
         return false;
     }
     let x = x.max(0.0);
@@ -581,6 +590,9 @@ pub(crate) fn is_valid_strip_pos(
     true
 }
 
+/// Candidate positions for `var`: the strip's corners, no-fit polygon vertices,
+/// their crossings with the walls and with each other. With `thin` set (many
+/// parts on the strip) large polygons give every other edge and no crossings.
 fn collect_candidates(
     var: &StripVariant,
     strip_height: f64,
@@ -588,6 +600,7 @@ fn collect_candidates(
     skip_idx: Option<usize>,
     cache: &StripNfpCache,
     large_mode: bool,
+    thin: bool,
 ) -> Vec<(f64, f64)> {
     let max_y = (strip_height - var.h).max(0.0);
     let mut pts = Vec::with_capacity(64 + placed.len() * 8);
@@ -608,7 +621,7 @@ fn collect_candidates(
         active_nfps.push((pl.x, pl.y, nfps));
     }
 
-    let very_large = placed.len() >= 160;
+    let very_large = thin;
     let y_hi = max_y + 1e-6;
     let mut scanned = 0usize;
     for &(px, py, ref nfps) in &active_nfps {
@@ -770,6 +783,17 @@ fn score_tuple(x: f64, y: f64, var: &StripVariant, cur_max_x: f64, mode: ScoreMo
     }
 }
 
+/// How `try_place_variant` looks for a place.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    /// Candidates as usual: thin ones once `THIN_CANDIDATES_FROM` parts are on.
+    Usual,
+    /// Every edge of every no-fit polygon, with the pocket crossings.
+    Full,
+    /// Right of everything, at the bottom: clear of every part by its box.
+    RightOfAll,
+}
+
 fn try_place_variant(
     var: &StripVariant,
     strip_height: f64,
@@ -780,11 +804,27 @@ fn try_place_variant(
     cache: &StripNfpCache,
     types: &[StripPartType],
     large_mode: bool,
+    pass: Pass,
 ) -> Option<((i64, i64, i64), f64, f64)> {
-    if var.h > strip_height + 1e-7 {
+    if var.h > strip_height + HEIGHT_TOL {
         return None;
     }
-    let mut cands = collect_candidates(var, strip_height, placed, skip_idx, cache, large_mode);
+    let mut cands = match pass {
+        Pass::Usual => {
+            let thin = placed.len() >= THIN_CANDIDATES_FROM;
+            collect_candidates(var, strip_height, placed, skip_idx, cache, large_mode, thin)
+        }
+        Pass::Full => collect_candidates(var, strip_height, placed, skip_idx, cache, large_mode, false),
+        Pass::RightOfAll => {
+            let right = placed
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| Some(*i) != skip_idx)
+                .map(|(_, p)| p.x + p.w)
+                .fold(0.0f64, f64::max);
+            vec![(right, 0.0)]
+        }
+    };
     cands.sort_by(|&(ax, ay), &(bx, by)| {
         score_tuple(ax, ay, var, cur_max_x, mode).cmp(&score_tuple(bx, by, var, cur_max_x, mode))
     });
@@ -798,6 +838,13 @@ fn try_place_variant(
     None
 }
 
+/// Places one part of `type_idx`: the best-scoring position over its allowed
+/// variants. Only when no variant finds one does it look further, so every
+/// placement the usual pass makes stays as it was:
+/// - with thin candidates, again over every edge (they may have skipped the only
+///   edges with room on them: five kinds of 35 discs as tall as the strip failed
+///   every attempt and the run ended without an answer); the work counter pays;
+/// - then right of everything, so a part that fits the strip's height is never lost.
 pub(crate) fn place_part_strip(
     type_idx: usize,
     force_var: Option<usize>,
@@ -811,43 +858,43 @@ pub(crate) fn place_part_strip(
     large_mode: bool,
 ) -> Option<PlacedPart> {
     let pt = &types[type_idx];
-    if let Some(vi) = force_var {
-        let var = &pt.variants[vi.min(pt.variants.len() - 1)];
-        let (_, x, y) = try_place_variant(var, strip_height, placed, None, cur_max_x, mode, cache, types, large_mode)?;
-        return Some(PlacedPart {
-            type_idx,
-            var_idx: vi.min(pt.variants.len() - 1),
-            shape_id: var.shape_id,
-            x,
-            y,
-            w: var.w,
-            h: var.h,
-        });
-    }
-    let mut best: Option<((i64, i64, i64), usize, f64, f64)> = None;
-    let iter_indices: Vec<usize> = match allowed_vars {
-        Some(list) if !list.is_empty() => list.to_vec(),
+    let iter_indices: Vec<usize> = match (force_var, allowed_vars) {
+        (Some(vi), _) => vec![vi.min(pt.variants.len() - 1)],
+        (None, Some(list)) if !list.is_empty() => list.to_vec(),
         _ => (0..pt.variants.len()).collect(),
     };
-    for vi in iter_indices {
-        let var = &pt.variants[vi];
-        if let Some((sc, x, y)) = try_place_variant(var, strip_height, placed, None, cur_max_x, mode, cache, types, large_mode) {
-            if best.is_none_or(|b| sc < b.0) {
-                best = Some((sc, vi, x, y));
+    let thin = placed.len() >= THIN_CANDIDATES_FROM;
+    let passes: &[Pass] = if thin {
+        &[Pass::Usual, Pass::Full, Pass::RightOfAll]
+    } else {
+        &[Pass::Usual, Pass::RightOfAll]
+    };
+    for &pass in passes {
+        let mut best: Option<((i64, i64, i64), usize, f64, f64)> = None;
+        for &vi in &iter_indices {
+            let var = &pt.variants[vi];
+            if let Some((sc, x, y)) =
+                try_place_variant(var, strip_height, placed, None, cur_max_x, mode, cache, types, large_mode, pass)
+            {
+                if best.is_none_or(|b| sc < b.0) {
+                    best = Some((sc, vi, x, y));
+                }
             }
         }
+        if let Some((_, vi, x, y)) = best {
+            let var = &pt.variants[vi];
+            return Some(PlacedPart {
+                type_idx,
+                var_idx: vi,
+                shape_id: var.shape_id,
+                x,
+                y,
+                w: var.w,
+                h: var.h,
+            });
+        }
     }
-    let (_, vi, x, y) = best?;
-    let var = &pt.variants[vi];
-    Some(PlacedPart {
-        type_idx,
-        var_idx: vi,
-        shape_id: var.shape_id,
-        x,
-        y,
-        w: var.w,
-        h: var.h,
-    })
+    None
 }
 
 fn slide_part(
@@ -1212,7 +1259,14 @@ pub fn nest_strip(
 
     let (types, all_variants) = build_types(strip_height, items, config);
     if types.is_empty() {
-        return Err(NestError::NoParts);
+        // No part fits the strip at an allowed angle: they are all left off, and the
+        // host still gets an answer (an empty one) instead of none.
+        eprintln!("rnest: no part fits the strip height at an allowed angle; all left off");
+        return Ok(StripResult {
+            strip_width: 0.0,
+            density: 0.0,
+            placements: Vec::new(),
+        });
     }
     let total_area: f64 = types.iter().map(|t| t.area * t.demand as f64).sum();
 
@@ -1615,6 +1669,16 @@ pub fn nest_strip(
         }
     }
 
+    // `place_part_strip` always finds a place for a part that fits the strip's
+    // height, so every attempt is complete and this should never happen. Should it,
+    // the first attempt's parts go out and the rest are left off: an answer with
+    // fewer parts, never none (the host would lose the whole sheet).
+    let best = best.or_else(|| {
+        let gene: Vec<(usize, Option<usize>)> = sort_orders[0].iter().map(|&t| (t, None)).collect();
+        let (w, placed) = run_attempt(&gene, None, strip_height, ScoreMode::MinMaxX, &cache, &types, compact_passes, large_mode);
+        eprintln!("rnest: {} of {} part(s) could not be placed and are left off", n_parts - placed.len(), n_parts);
+        (!placed.is_empty()).then_some((w, placed, gene, ScoreMode::MinMaxX))
+    });
     let Some((_, mut best_placed, _, _)) = best else {
         return Err(NestError::Placement {
             part: "strip".into(),
@@ -1709,6 +1773,49 @@ mod tests {
         let long = rect(400.0, 10.0);
         let above: Vec<SvgPoint> = rect(400.0, 10.0).iter().map(|p| SvgPoint::new(p.x, p.y + 10.0 - 1e-4)).collect();
         assert!(!super::overlap_beyond_noise(&long, &above), "a 400 long sliver the noise deep");
+    }
+
+    #[test]
+    fn a_part_within_the_height_tolerance_is_placed_and_a_taller_one_left_off() {
+        // `build_types` and the placement checks once differed (1e-6 and 1e-7): a
+        // part 5e-7 too tall was kept but never placed, and the run gave no answer.
+        let job = |extra: f64| {
+            vec![
+                StripItem { id: 0, demand: 1, outer: rect(50.0, 100.0 + extra), allowed_orientations: Some(vec![0.0]) },
+                StripItem { id: 1, demand: 6, outer: rect(30.0, 20.0), allowed_orientations: Some(vec![0.0, 90.0]) },
+            ]
+        };
+        let cfg = Config { seed: 1, ..Config::default() };
+        let res = nest_strip(100.0, &job(5e-7), &cfg, |_, _| {}).expect("a hair too tall");
+        assert_eq!(res.placements.len(), 7, "the part within the tolerance was not placed");
+        let res = nest_strip(100.0, &job(5e-4), &cfg, |_, _| {}).expect("clearly too tall");
+        assert_eq!(res.placements.len(), 6);
+        assert!(res.placements.iter().all(|p| p.item_id == 1), "a part taller than the strip went on");
+        // Nothing fits: an empty answer, not an error.
+        let only_tall = vec![StripItem { id: 0, demand: 2, outer: rect(50.0, 100.5), allowed_orientations: Some(vec![0.0]) }];
+        let res = nest_strip(100.0, &only_tall, &cfg, |_, _| {}).expect("nothing fits");
+        assert!(res.placements.is_empty());
+    }
+
+    #[test]
+    fn many_discs_as_tall_as_the_strip_all_go_on() {
+        // Five kinds of 35 twenty-gons, all but as tall as the strip. From 160
+        // parts on, candidates take every other edge of a large no-fit polygon;
+        // here those skipped the only places left, and every attempt failed.
+        let disc = |r: f64| -> Vec<SvgPoint> {
+            (0..20)
+                .map(|i| {
+                    let a = (9.0 + 18.0 * i as f64).to_radians();
+                    SvgPoint::new(r * a.cos(), r * a.sin())
+                })
+                .collect()
+        };
+        let items: Vec<StripItem> = (0..5)
+            .map(|k| StripItem { id: k, demand: 35, outer: disc(50.0 - 0.01 * k as f64), allowed_orientations: Some(vec![0.0]) })
+            .collect();
+        let cfg = Config { seed: 1, max_iterations: 300, ..Config::default() };
+        let res = nest_strip(100.0, &items, &cfg, |_, _| {}).expect("nest_strip");
+        assert_eq!(res.placements.len(), 175);
     }
 
     #[test]

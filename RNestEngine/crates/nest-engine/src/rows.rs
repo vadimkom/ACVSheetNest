@@ -2,7 +2,7 @@
 //! and fast vertical-skyline packing for near-rectangular jobs.
 
 use crate::strip::{
-    compact_strip, is_valid_strip_pos, pair_valid_fast, place_part_strip, strip_width_of,
+    compact_strip, is_valid_strip_pos, pair_valid_fast, place_part_strip, strip_width_of, HEIGHT_TOL,
     PlacedPart, ScoreMode, StripNfpCache, StripPartType,
 };
 use crate::work::Budget;
@@ -88,7 +88,7 @@ fn find_pairs_for_type(
                     let max_y = va.h.max(dy + vb.h);
                     let pw = max_x - min_x;
                     let ph = max_y - min_y;
-                    if ph > strip_height + 1e-6 {
+                    if ph > strip_height + HEIGHT_TOL {
                         continue;
                     }
                     if !pair_valid_fast(va, 0.0, 0.0, vb, dx, dy) {
@@ -172,7 +172,7 @@ fn motifs_for_type(
 
     // 1. Single-part column motifs
     for (vi, va) in pt.variants.iter().enumerate() {
-        if va.h > strip_height + 1e-6 {
+        if va.h > strip_height + HEIGHT_TOL {
             continue;
         }
         let step_y = (bisect_min(0.0, va.h, |t| {
@@ -245,7 +245,7 @@ fn try_push_part(
 ) -> bool {
     let pt = &types[type_idx];
     let var = &pt.variants[vi];
-    if x < -1e-7 || y < -1e-7 || y + var.h > strip_height + 1e-7 {
+    if x < -1e-7 || y < -1e-7 || y + var.h > strip_height + HEIGHT_TOL {
         return false;
     }
     let x = x.max(0.0);
@@ -293,7 +293,7 @@ fn stamp_motif_block(
                 let mut row = 0usize;
                 loop {
                     let y = base_y + row as f64 * step_y;
-                    if left == 0 || y + va.h > strip_height + 1e-6 {
+                    if left == 0 || y + va.h > strip_height + HEIGHT_TOL {
                         break;
                     }
                     if try_push_part(type_idx, *vi, x, y, strip_height, types, placed) {
@@ -323,7 +323,7 @@ fn stamp_motif_block(
                 let mut row = 0usize;
                 loop {
                     let y = base_y + row as f64 * step_y;
-                    if left < 2 || y + pair.h > strip_height + 1e-6 {
+                    if left < 2 || y + pair.h > strip_height + HEIGHT_TOL {
                         break;
                     }
                     let prev_len = placed.len();
@@ -557,12 +557,12 @@ pub(crate) fn try_skyline_strip(
                 let mut chosen: Option<((i64, i64), usize, f64, f64)> = None;
                 for vi in var_indices {
                     let var = &pt.variants[vi];
-                    if var.h > strip_height + 1e-6 {
+                    if var.h > strip_height + HEIGHT_TOL {
                         continue;
                     }
                     for s_idx in 0..sky.len() {
                         let y0 = sky[s_idx].0;
-                        if y0 + var.h > strip_height + 1e-6 {
+                        if y0 + var.h > strip_height + HEIGHT_TOL {
                             break;
                         }
                         let mut req_x = 0.0f64;

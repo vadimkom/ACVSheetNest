@@ -8,7 +8,7 @@
 use crate::geom::{placements_too_close, PLACEMENT_NOISE};
 use crate::strip::{
     compact_strip, orig_layout_valid, strip_width_of, PlacedPart, Rng, StripNfpCache,
-    StripPartType, StripVariant,
+    StripPartType, StripVariant, HEIGHT_TOL,
 };
 use nest_geom::convex::convex_sat_penetration;
 use std::collections::HashMap;
@@ -287,7 +287,7 @@ pub(crate) fn shrink_and_separate(
 
             for vi in var_list {
                 let var = &pt.variants[vi];
-                if var.w > target_w + 1e-6 || var.h > strip_height + 1e-6 {
+                if var.w > target_w + 1e-6 || var.h > strip_height + HEIGHT_TOL {
                     continue;
                 }
                 let max_x = (target_w - var.w).max(0.0);
