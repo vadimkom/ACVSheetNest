@@ -1897,7 +1897,21 @@ namespace DeepNestSharp.RasterNest
         double kitFootprint = fillers.Sum(Footprint);
         double taken = current.Sum(kv => kv.Value * Footprint(kv.Key));
         int kits = Math.Min(fillers.Min(k => pool[k]), (int)Math.Floor((usable - taken) / kitFootprint));
-        for (int attempt = 0; attempt < 3 && kits >= 1 && !cancel.IsCancellationRequested; attempt++)
+
+        // The number of kits is searched (2026-12-02, the user's uprights job, two fillers around one counted
+        // part): offered more than goes on, an engine that lays one member in a block and then the other
+        // leaves the sheet uneven, and the extra copies come off at the end (EvenOutKit) as empty metal; and
+        // a counted part pushed off used to send the offer down by 30 % for good (neon: 34 of each failed,
+        // 23 went on, the top 600 mm of the sheet stayed empty). So: lo = the most kits seen all on,
+        // hi = the fewest seen not all on; the next offer is what the fillers that landed would make as
+        // kits by area, then halfway. The layout whose scarcest member is most wins.
+        int lo = 0;
+        int hi = kits + 1;
+        int bestEven = 0;
+        List<IPartPlacement> bestPl = null;
+        Dictionary<int, int> bestBy = null;
+        List<CommonEdgeIntent> bestEdges = null;
+        for (int attempt = 0; attempt < 6 && kits > lo && kits < hi && !cancel.IsCancellationRequested; attempt++)
         {
           var batch = new Dictionary<int, int>(current);
           foreach (int k in fillers)
@@ -1924,17 +1938,31 @@ namespace DeepNestSharp.RasterNest
             commonLineMaxClusterParts,
             out _,
             seedOffset: seedOffset);
-          if (pl != null && by != null
-            && fillers.All(k => by.TryGetValue(k, out int got) && got > 0)
-            && current.All(kv => by.TryGetValue(kv.Key, out int n) && n >= kv.Value))
+          bool countedKept = pl != null && by != null && current.All(kv => by.TryGetValue(kv.Key, out int n) && n >= kv.Value);
+          int even = countedKept ? fillers.Min(k => by.TryGetValue(k, out int got) ? got : 0) : 0;
+          if (even > bestEven)
           {
-            return (pl, by.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key, kv => kv.Value), edges);
+            bestEven = even;
+            bestPl = pl;
+            bestBy = by.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key, kv => kv.Value);
+            bestEdges = edges;
           }
 
-          kits = (int)Math.Floor(kits * 0.7);
+          if (even >= kits)
+          {
+            lo = kits;
+          }
+          else
+          {
+            hi = kits;
+          }
+
+          // What landed, as whole kits by area: where the next offer most likely all goes on.
+          int byArea = by == null ? 0 : (int)Math.Floor(fillers.Sum(k => (by.TryGetValue(k, out int got) ? got : 0) * Footprint(k)) / kitFootprint);
+          kits = attempt == 0 && byArea > lo && byArea < hi ? byArea : lo + ((hi - lo) / 2);
         }
 
-        return (null, null, null);
+        return bestPl == null ? (null, null, null) : (bestPl, bestBy, bestEdges);
       }
 
       foreach (int src in fillers)
