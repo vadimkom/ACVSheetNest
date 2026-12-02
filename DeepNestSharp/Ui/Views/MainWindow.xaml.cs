@@ -88,7 +88,7 @@ namespace DeepNestSharp.Ui.Views
       /// <summary>The engine that laid it (Sparrow, RNest, or an engine's file name), "Draft" for a Draft, "Rows" for rows alone; empty for a saved nest.</summary>
       public string EngineText
       {
-        get => this.IsRows ? Localization.Get("Run_Rows") : this.IsDraft ? Localization.Get("Run_Draft") : this.engineText;
+        get => this.IsRows ? Localization.Get("Run_Rows") : this.IsDraft ? Localization.Get("Run_Draft") : EngineShown(this.engineText);
         set => this.engineText = value ?? string.Empty;
       }
 
@@ -3517,7 +3517,13 @@ namespace DeepNestSharp.Ui.Views
       => engine == null ? "Sparrow" : engine == RNestKey ? "RNest" : EngineFailures.EngineName(engine);
 
     private static string NestModeText(int mode, string? engine, bool named)
-      => Localization.Get(mode == 1 ? "Btn_NestDraft" : "Btn_NestCut") + (named ? "  ·  " + EngineLabel(engine) : string.Empty);
+      => Localization.Get(mode == 1 ? "Btn_NestDraft" : "Btn_NestCut") + (named ? "  ·  " + EngineShown(EngineLabel(engine)) : string.Empty);
+
+    /// <summary>An engine's name as the operator reads it: the rectangles-and-discs engine "geometry" is
+    /// «Геометрия» in each language (2026-12-02, the user); the others by their file name. The file name
+    /// stays the key of order.txt, the saved choice and the statistics.</summary>
+    internal static string EngineShown(string label)
+      => string.Equals(label, "geometry", System.StringComparison.OrdinalIgnoreCase) ? Localization.Get("Engine_Geometry") : label;
 
     private System.Windows.Controls.MenuItem NestModeItem(int mode, string? engine, bool named)
     {
@@ -3578,7 +3584,7 @@ namespace DeepNestSharp.Ui.Views
         _ => Localization.Format("EngineFail_TimedOut", (int)System.Math.Round(f.First.Seconds)),
       };
       string sheet = System.FormattableString.Invariant($"{f.SheetWidth:0.#} × {f.SheetHeight:0.#}");
-      string text = Localization.Format("Msg_EngineFailed", f.First.Engine, sheet, why);
+      string text = Localization.Format("Msg_EngineFailed", EngineShown(f.First.Engine), sheet, why);
       if (failures.Count > 1)
       {
         text += " " + Localization.Format("Msg_EngineFailedMore", failures.Count - 1);

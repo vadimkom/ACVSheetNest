@@ -5,3 +5,4 @@ opus55-rust
 sonnet55-rust
 neon-rust
 Sparrow
+geometry

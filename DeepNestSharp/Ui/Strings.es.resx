@@ -1136,6 +1136,9 @@ SheetNest abre proyectos (*.dnest) y dibujos DXF y SC2000 (*.dxf, *.chf).</value
   <data name="Run_Draft" xml:space="preserve">
     <value>Borrador</value>
   </data>
+  <data name="Engine_Geometry" xml:space="preserve">
+    <value>Geometría</value>
+  </data>
   <data name="Run_Rows" xml:space="preserve">
     <value>Filas</value>
   </data>
