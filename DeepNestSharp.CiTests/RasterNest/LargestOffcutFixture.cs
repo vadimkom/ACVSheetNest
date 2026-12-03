@@ -58,5 +58,19 @@ namespace DeepNestSharp.CiTests.RasterNest
       var saved = new MainWindow.NestRunHistoryItem { Offcut = (1250, 900), IsSaved = true };
       MainWindow.CompareRuns(saved, large).Should().BeNegative("a saved nest has no time of its own");
     }
+
+    [Fact]
+    public void EachEnginesFirstRunTakesTheSameSeedsWhateverRanBefore()
+    {
+      // 2026-12-03: one counter for every press gave Sparrow, pressed 4th instead of 2nd, other seeds and a
+      // smaller offcut, which read as "Sparrow got worse".
+      var offsets = new System.Collections.Generic.Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
+      MainWindow.NextSeedOffset(offsets, "opus55-rust").Should().Be(0);
+      MainWindow.NextSeedOffset(offsets, "sonnet55-rust").Should().Be(0);
+      MainWindow.NextSeedOffset(offsets, "Sparrow").Should().Be(0, "Sparrow's first run, pressed third");
+      MainWindow.NextSeedOffset(offsets, "Sparrow").Should().Be(50, "pressed again, new seeds");
+      MainWindow.NextSeedOffset(offsets, "sparrow").Should().Be(100);
+      MainWindow.NextSeedOffset(offsets, "Sparrow/draft").Should().Be(0, "a draft counts apart");
+    }
   }
 }

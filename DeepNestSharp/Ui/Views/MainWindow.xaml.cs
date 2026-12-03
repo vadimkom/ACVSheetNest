@@ -117,7 +117,11 @@ namespace DeepNestSharp.Ui.Views
     private WorkflowMode currentMode = WorkflowMode.Parts;
     private bool settingMode; // SetCurrentMode is checking the step buttons itself
     private readonly System.Collections.ObjectModel.ObservableCollection<NestRunHistoryItem> nestRuns = new();
-    private int runSeedOffset = 0;
+    // Seeds per engine on this job (2026-12-03, the user: "Sparrow got worse" in 1.1.110: it had been pressed
+    // 4th instead of 2nd, and one counter for all presses gave it other seeds). Each engine's first run takes
+    // the same seeds whatever was run before it; pressing it again takes new ones.
+    private readonly Dictionary<string, int> runSeedOffsets = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
+    private int runSeedOffset;
 
     // Sheets the LAST nest deducted from the stock, by size — Clear Result gives them back.
     private Dictionary<(int W, int H), int>? lastNestConsumed;
@@ -1300,7 +1304,7 @@ namespace DeepNestSharp.Ui.Views
       this.StartHistory(doc);
       this.NoteRunsJob();
       this.nestRuns.Clear();
-      this.runSeedOffset = 0;
+      this.runSeedOffsets.Clear();
       this.UpdateSummaryBadges();
 
       if (IsFreshUnsavedProject(doc))
@@ -3170,6 +3174,8 @@ namespace DeepNestSharp.Ui.Views
         };
 
         // Sheets no try of the engine could lay, noted by the work started below (and only by it).
+        // Taken here, once the run really starts: a press stopped by a check above costs the engine no seeds.
+        this.runSeedOffset = NextSeedOffset(this.runSeedOffsets, this.LastRunKey);
         var engineFailures = EngineFailures.Collect();
         var (result, error) = await Task.Run(() =>
         {
@@ -3233,7 +3239,6 @@ namespace DeepNestSharp.Ui.Views
         });
 
         EngineFailures.StopCollecting();
-        this.runSeedOffset += 50;
 
         if (engineFailures.Count > 0)
         {
@@ -4407,6 +4412,14 @@ namespace DeepNestSharp.Ui.Views
     /// it is neither a column nor a rule any more). An offcut within 0.2 % of the sheet and times within half
     /// a second count as equal: below that is the grid and the clock.
     /// </summary>
+    /// <summary>The seed offset of an engine's next run on this job: 0 for its first, then 50 more each time.</summary>
+    internal static int NextSeedOffset(IDictionary<string, int> offsets, string engineKey)
+    {
+      offsets.TryGetValue(engineKey, out int offset);
+      offsets[engineKey] = offset + 50;
+      return offset;
+    }
+
     internal static int CompareRuns(NestRunHistoryItem a, NestRunHistoryItem b)
     {
       int c = a.Placed.CompareTo(b.Placed);
