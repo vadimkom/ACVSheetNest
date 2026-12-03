@@ -349,7 +349,7 @@
     <value>Cochez les tôles déjà découpées</value>
   </data>
   <data name="Hint_RunsList" xml:space="preserve">
-    <value>💡 Chaque clic sur Brouillon ou Imbriquer ajoute une imbrication complète de toute la commande, une ligne par moteur (un brouillon a sa propre ligne « Brouillon »). La meilleure est en haut (★) : toutes les pièces placées, le moins de tôles, la plus grande chute (le plus grand rectangle libre, L × l), le calcul le plus rapide. Clic sur un en-tête = tri. Clic sur une ligne = aperçu, double-clic = placement.</value>
+    <value>💡 Chaque calcul Brouillon ou Imbriquer ajoute une imbrication complète de toute la commande sur sa propre ligne ; « × » à côté du bouton lance le moteur autant de fois avec de nouvelles graines et affiche la meilleure. La meilleure est en haut (★) : toutes les pièces placées, le moins de tôles, la plus grande chute (le plus grand rectangle libre, L × l), le calcul le plus rapide. Clic sur un en-tête = tri. Clic sur une ligne = aperçu, double-clic = placement.</value>
   </data>
   <data name="Kpi_PartsPlaced" xml:space="preserve">
     <value>Pièces placées :</value>
@@ -2092,5 +2092,11 @@ Ouvrir le dossier ?</value>
   </data>
   <data name="Rep_PictureN" xml:space="preserve">
     <value>Image {0} sur {1}</value>
+  </data>
+  <data name="Nest_RunOf" xml:space="preserve">
+    <value>Calcul {0} sur {1}</value>
+  </data>
+  <data name="Tip_NestRepeats" xml:space="preserve">
+    <value>Combien de fois un clic lance le moteur, chaque fois avec de nouvelles graines. Chaque calcul est une ligne de la liste des variantes ; la meilleure est affichée.</value>
   </data>
 </root>

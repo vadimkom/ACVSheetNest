@@ -349,7 +349,7 @@
     <value>Markieren Sie die bereits geschnittenen Bleche</value>
   </data>
   <data name="Hint_RunsList" xml:space="preserve">
-    <value>💡 Jeder Druck auf „Entwurf“ oder „Schachteln“ fügt eine fertige Schachtelung des ganzen Auftrags hinzu, eine Zeile je Engine (ein Entwurf als eigene Zeile „Entwurf“). Die beste steht oben (★): alle Teile platziert, wenigste Bleche, größtes Reststück (das größte freie Rechteck, B × L), schnellerer Lauf. Klick auf eine Spaltenüberschrift sortiert. Klick auf eine Zeile = Vorschau, Doppelklick = Layout.</value>
+    <value>💡 Jeder Lauf von „Entwurf“ oder „Schachteln“ fügt eine fertige Schachtelung des ganzen Auftrags als eigene Zeile hinzu; „×“ neben der Schaltfläche startet die Engine so oft mit neuen Startwerten und zeigt die beste. Die beste steht oben (★): alle Teile platziert, wenigste Bleche, größtes Reststück (das größte freie Rechteck, B × L), schnellerer Lauf. Klick auf eine Spaltenüberschrift sortiert. Klick auf eine Zeile = Vorschau, Doppelklick = Layout.</value>
   </data>
   <data name="Kpi_PartsPlaced" xml:space="preserve">
     <value>Platzierte Teile:</value>
@@ -2092,5 +2092,11 @@ Ordner öffnen?</value>
   </data>
   <data name="Rep_PictureN" xml:space="preserve">
     <value>Bild {0} von {1}</value>
+  </data>
+  <data name="Nest_RunOf" xml:space="preserve">
+    <value>Lauf {0} von {1}</value>
+  </data>
+  <data name="Tip_NestRepeats" xml:space="preserve">
+    <value>Wie oft ein Klick die Engine startet, jedes Mal mit neuen Startwerten. Jeder Lauf ist eine Zeile der Variantenliste; die beste wird angezeigt.</value>
   </data>
 </root>

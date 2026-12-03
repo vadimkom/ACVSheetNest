@@ -559,6 +559,10 @@
                       Padding="12,4" ToolTip="{ui:Tr Tip_StartNest}" Margin="2,0,0,0" />
               <Button x:Name="btnNestMode" Style="{DynamicResource PrimaryButton}" Content="▾" Click="OnNestModeMenu"
                       Padding="0,4" MinWidth="0" Width="34" Margin="1,0,4,0" ToolTip="{ui:Tr Tip_NestModeMenu}" />
+              <!-- How many runs one press makes, each on new seeds; every run is a row, the best is shown. -->
+              <TextBlock x:Name="nestRepeatsLabel" Text="×" VerticalAlignment="Center" FontWeight="Bold" Margin="4,0,2,0" ToolTip="{ui:Tr Tip_NestRepeats}" />
+              <xctk:IntegerUpDown x:Name="nestRepeatsUpDown" Minimum="1" Maximum="20" Value="1" Width="64" VerticalAlignment="Center"
+                                  Margin="0,0,4,0" ToolTip="{ui:Tr Tip_NestRepeats}" ValueChanged="OnNestRepeatsChanged" />
               <Button x:Name="cancelNestButton" Style="{DynamicResource DangerButton}" Margin="4,0" Content="■  Остановить"
                       Click="OnCancelNest" Visibility="Collapsed" ToolTip="{ui:Tr Tip_CancelNest}" />
               <Rectangle Style="{DynamicResource ToolbarSeparator}" Margin="8,2" />

@@ -123,6 +123,10 @@ namespace DeepNestSharp.Ui.Views
     private readonly Dictionary<string, int> runSeedOffsets = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
     private int runSeedOffset;
 
+    // "Run 2 of 4  ·  " before the nest status while a series runs; empty for a single run.
+    private string nestRunLabel = string.Empty;
+    private bool loadingRepeats;
+
     // Sheets the LAST nest deducted from the stock, by size — Clear Result gives them back.
     private Dictionary<(int W, int H), int>? lastNestConsumed;
 
@@ -375,6 +379,9 @@ namespace DeepNestSharp.Ui.Views
         }
 
         this.RefreshNestModeButton();
+        this.loadingRepeats = true;
+        this.nestRepeatsUpDown.Value = System.Math.Clamp(session.NestRepeats, 1, (int)this.nestRepeatsUpDown.Maximum);
+        this.loadingRepeats = false;
 
         // Global default rotations, which every part follows until it is given its own. The default is 0° and
         // 90° (2026-11-16, the user: "all parts by default 0 and 90 degrees"). A 4 stored by an older build was
@@ -2981,6 +2988,11 @@ namespace DeepNestSharp.Ui.Views
         .ToList();
     }
 
+    /// <summary>
+    /// The Nest button: the engine run <see cref="NestRepeats"/> times, each on new seeds (2026-12-03, the user:
+    /// "run Sparrow 4 times and pick the best"). Every run is a row of the variants list; when the series ends
+    /// its best is shown. Stopping, an engine failure or an error ends the series. A fill from an offcut runs once.
+    /// </summary>
     private async void OnNest(object sender, RoutedEventArgs e)
     {
       if (this.nestCts != null)
@@ -2988,6 +3000,48 @@ namespace DeepNestSharp.Ui.Views
         return;
       }
 
+      int runs = this.pendingFillMinShare != null ? 1 : this.NestRepeats;
+      int firstRow = this.finishedNests + 1;
+      bool fill = this.pendingFillMinShare != null;
+      for (int run = 1; run <= runs; run++)
+      {
+        this.nestRunLabel = runs > 1 ? Localization.Format("Nest_RunOf", run, runs) + "  ·  " : string.Empty;
+        if (!await this.NestOnce(run, runs))
+        {
+          break;
+        }
+      }
+
+      this.nestRunLabel = string.Empty;
+      if (runs > 1 && this.nestRuns.FirstOrDefault(r => r.RunNumber >= firstRow && r.Result != null) is { } best
+        && (ViewModel.ActiveDocument as NestProjectViewModel)?.ProjectInfo is { } project)
+      {
+        // The list is best first: the series' best becomes the nest on screen, as a click on its row would.
+        this.ShowNestResult(project, best.Result, fill);
+        this.runsListView.SelectedItem = best;
+        this.runsListView.ScrollIntoView(best);
+      }
+    }
+
+    /// <summary>Runs one press makes (the "×" field beside the button), 1 to 20.</summary>
+    private int NestRepeats => System.Math.Clamp(this.nestRepeatsUpDown?.Value ?? 1, 1, 20);
+
+    private void OnNestRepeatsChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
+    {
+      // The XAML's Value="1" fires this while the window is built, before the saved number is read.
+      if (this.loadingRepeats || !this.IsLoaded)
+      {
+        return;
+      }
+
+      var session = SessionState.Load();
+      session.NestRepeats = this.NestRepeats;
+      session.Save();
+    }
+
+    /// <summary>One run of the engine over the job; false when the series should stop (stopped, failed).</summary>
+    private async Task<bool> NestOnce(int run, int runs)
+    {
       // Set by "fill an offcut" for this one run: fill the stock with the parts instead of nesting a count.
       double? fillMinShare = this.pendingFillMinShare;
       this.pendingFillMinShare = null;
@@ -3022,7 +3076,7 @@ namespace DeepNestSharp.Ui.Views
       if (project == null || project.DetailLoadInfos.Count == 0)
       {
         ViewModel.MessageService.DisplayMessageBox(Localization.Get("Msg_AddPartsFirst"), Localization.Get("Title_Nest"), DeepNestLib.MessageBoxIcon.Information);
-        return;
+        return false;
       }
 
       // Read the UI-bound project data on the UI thread, then do the heavy nest off-thread so the app
@@ -3043,7 +3097,7 @@ namespace DeepNestSharp.Ui.Views
       if (sheetStock.Count == 0)
       {
         ViewModel.MessageService.DisplayMessageBox(Localization.Get("Msg_AddSheetsFirst"), Localization.Get("Title_Nest"), DeepNestLib.MessageBoxIcon.Information);
-        return;
+        return false;
       }
 
       // Sheets read from a drawing (offcuts of any shape) go to the engine with their outline. The drawing is
@@ -3069,7 +3123,7 @@ namespace DeepNestSharp.Ui.Views
               Localization.Format("Msg_SheetShapeUnreadable", System.IO.Path.GetFileName(row.ShapePath), ex.GetBaseException().Message),
               Localization.Get("Title_Nest"),
               DeepNestLib.MessageBoxIcon.Warning);
-            return;
+            return false;
           }
         }
 
@@ -3092,7 +3146,7 @@ namespace DeepNestSharp.Ui.Views
           Localization.Get("Msg_NoEngine"),
           "Nest",
           DeepNestLib.MessageBoxIcon.Warning);
-        return;
+        return false;
       }
 
       // Both buttons rest while a nest runs: either would only start a second one.
@@ -3103,7 +3157,7 @@ namespace DeepNestSharp.Ui.Views
       this.cancelNestButton.Content = Localization.Get("Btn_StopNest");
       this.cancelNestButton.IsEnabled = true;
       this.cancelNestButton.Visibility = Visibility.Visible;
-      this.nestPhaseText.Text = Localization.Format("Nest_Running", "0:00");
+      this.nestPhaseText.Text = this.nestRunLabel + Localization.Format("Nest_Running", "0:00");
       this.nestPhaseText.Visibility = Visibility.Visible;
 
       // A stopwatch + timer keep the elapsed clock ticking between engine reports (the engine only reports
@@ -3121,6 +3175,7 @@ namespace DeepNestSharp.Ui.Views
       });
 
       bool nestSucceeded = false;
+      bool engineFailed = false;
       try
       {
         // Hidden end-to-end test hook for the crash reporter (set SHEETNEST_CRASH_TEST=1).
@@ -3242,17 +3297,18 @@ namespace DeepNestSharp.Ui.Views
 
         if (engineFailures.Count > 0)
         {
+          engineFailed = true;
           EngineStats.NoteFailure(this.LastRunKey);
           this.ShowEngineFailure(engineFailures);
           if (result == null)
           {
-            return;
+            return false;
           }
         }
         else if (result == null)
         {
           ViewModel.MessageService.DisplayMessageBox(error ?? Localization.Get("Msg_NoResult"), Localization.Get("Title_Nest"), DeepNestLib.MessageBoxIcon.Information);
-          return;
+          return false;
         }
 
         nestSucceeded = true;
@@ -3261,40 +3317,10 @@ namespace DeepNestSharp.Ui.Views
         {
           this.TakeFillQuantities(project, result);
         }
-        else
-        {
-          this.CountFilledRows(project, result);
-        }
 
-        // Show it in the results list + viewer + status bar so utilization / placed / sheets / fitness /
-        // time all appear. The result must be IN TopNestResults first, otherwise the list's two-way
-        // SelectedItem binding resets the selection (and the stats) back to null.
-        var vm = ViewModel.NestMonitorViewModel;
-        vm.TopNestResults.SetSingleResult(result);
-        vm.SelectedItem = result;
-
-        if (this.nestDxfViewer != null)
-        {
-          this.nestDxfViewer.Result = result;
-        }
-
+        this.ShowNestResult(project, result, fillMinShare != null);
         this.AddFinishedNest(result);
         this.NoteRunStats(project, result);
-
-        // What this nest used, by size, for the "used / in stock" badges. The quantities stay as entered: taking
-        // them off summed up over several nests (a sheet added after one nest came on top of the ones it held)
-        // and the operator could not tell what was in stock. Sheets go for good only when cut (CutSheets).
-        var used = new Dictionary<(int W, int H), int>();
-        foreach (var sp in result.UsedSheets)
-        {
-          var key = ((int)System.Math.Round(sp.Sheet.WidthCalculated), (int)System.Math.Round(sp.Sheet.HeightCalculated));
-          used[key] = used.TryGetValue(key, out int n) ? n + 1 : 1;
-        }
-
-        lastNestConsumed = ConsumeStock(project.SheetLoadInfos, used);
-        project.SheetsKeptWhole = true;
-        this.sheetsListView.Items.Refresh();
-        this.UpdateNestedInfo(result);
 
         // Not enough sheets for the whole order? Say so clearly — don't let a partial nest pass as done.
         // With an unlimited size in the stock the job never ran OUT of sheets, so telling the operator to
@@ -3302,7 +3328,7 @@ namespace DeepNestSharp.Ui.Views
         // is left over then is that no sheet size is big enough to hold it.
         // After an engine failure the parts left over are the failed sheet's: no shortage to report.
         int unplacedCount = result.UnplacedParts?.Count ?? 0;
-        if (unplacedCount > 0 && engineFailures.Count == 0)
+        if (unplacedCount > 0 && engineFailures.Count == 0 && run == runs)
         {
           bool anyUnlimited = project.SheetLoadInfos.Any(s => s.Unlimited);
 
@@ -3379,9 +3405,9 @@ namespace DeepNestSharp.Ui.Views
                 : string.Empty)
             : string.Empty;
 
-          this.nestPhaseText.Text = Localization.Format("Nest_Done", elapsed, seams);
+          this.nestPhaseText.Text = this.nestRunLabel + Localization.Format("Nest_Done", elapsed, seams);
 
-          if (commonLineFallbacks.Length > 0)
+          if (commonLineFallbacks.Length > 0 && run == runs)
           {
             ViewModel.MessageService.DisplayMessageBox(
               CommonLineFallbackMessage(commonLineFallbacks),
@@ -3400,13 +3426,52 @@ namespace DeepNestSharp.Ui.Views
         this.btnStartNest.IsEnabled = true;
         this.btnNestMode.IsEnabled = true;
       }
+
+      return nestSucceeded && !engineFailed;
+    }
+
+    /// <summary>A nest becomes the one on screen: the fill rows' counts, the results list, the viewer and the
+    /// "used / in stock" badges.</summary>
+    private void ShowNestResult(IProjectInfo project, INestResult result, bool fill)
+    {
+      if (!fill)
+      {
+        this.CountFilledRows(project, result);
+      }
+
+      // Show it in the results list + viewer + status bar so utilization / placed / sheets / fitness /
+      // time all appear. The result must be IN TopNestResults first, otherwise the list's two-way
+      // SelectedItem binding resets the selection (and the stats) back to null.
+      var vm = ViewModel.NestMonitorViewModel;
+      vm.TopNestResults.SetSingleResult(result);
+      vm.SelectedItem = result;
+
+      if (this.nestDxfViewer != null)
+      {
+        this.nestDxfViewer.Result = result;
+      }
+
+      // What this nest used, by size, for the "used / in stock" badges. The quantities stay as entered: taking
+      // them off summed up over several nests (a sheet added after one nest came on top of the ones it held)
+      // and the operator could not tell what was in stock. Sheets go for good only when cut (CutSheets).
+      var used = new Dictionary<(int W, int H), int>();
+      foreach (var sp in result.UsedSheets)
+      {
+        var key = ((int)System.Math.Round(sp.Sheet.WidthCalculated), (int)System.Math.Round(sp.Sheet.HeightCalculated));
+        used[key] = used.TryGetValue(key, out int n) ? n + 1 : 1;
+      }
+
+      lastNestConsumed = ConsumeStock(project.SheetLoadInfos, used);
+      project.SheetsKeptWhole = true;
+      this.sheetsListView.Items.Refresh();
+      this.UpdateNestedInfo(result);
     }
 
     /// <summary>Renders the live nest status: just the elapsed clock (no progress bar — a global % can't be
     /// known accurately). The final time is kept on screen when the nest ends.</summary>
     private void RenderNestProgress()
     {
-      this.nestPhaseText.Text = Localization.Format("Nest_Running", NestElapsed());
+      this.nestPhaseText.Text = this.nestRunLabel + Localization.Format("Nest_Running", NestElapsed());
     }
 
     /// <summary>Elapsed nest time as m:ss (0:00 if the stopwatch isn't running).</summary>
@@ -4521,10 +4586,9 @@ namespace DeepNestSharp.Ui.Views
       => r?.UsedSheets.Select(s => s.Sheet.WidthCalculated * s.Sheet.HeightCalculated).DefaultIfEmpty(0).Max() ?? 0;
 
     /// <summary>
-    /// Adds a finished nest to the variants list: the best run of each engine (2026-11-19, the user: "the best
-    /// runs of each engine that was run; I ran them all and could see only one"), a Draft apart from a Nest.
-    /// Rows go best first (<see cref="CompareRuns"/>), the best starred. A run no better than its engine's
-    /// row is dropped and that row selected.
+    /// Adds a finished nest to the variants list: every run its own row (2026-12-03, the user: "there is no
+    /// information about the bad runs", the list kept only each engine's best since 2026-11-19). Rows go best
+    /// first (<see cref="CompareRuns"/>), the best starred. Rows laid without an engine keep one row.
     /// </summary>
     private void AddFinishedNest(INestResult result)
     {
@@ -4547,7 +4611,8 @@ namespace DeepNestSharp.Ui.Views
         EngineKey = key,
       };
 
-      var same = this.nestRuns.FirstOrDefault(r => !string.IsNullOrEmpty(r.EngineKey) && string.Equals(r.EngineKey, key, StringComparison.OrdinalIgnoreCase));
+      // Rows come out the same every time: one row of them, as before.
+      var same = rowsOnly ? this.nestRuns.FirstOrDefault(r => string.Equals(r.EngineKey, key, StringComparison.Ordinal)) : null;
       if (same != null && CompareRuns(same, item) >= 0)
       {
         this.runsListView.SelectedItem = same;
@@ -4606,9 +4671,10 @@ namespace DeepNestSharp.Ui.Views
     private void NoteRunsJob()
     {
       var ran = this.nestRuns.Where(r => !string.IsNullOrEmpty(r.EngineKey) && r.EngineKey != RowsRunKey).ToList();
-      if (ran.Count > 1)
+      var engines = ran.Select(r => r.EngineKey).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+      if (engines.Count > 1)
       {
-        EngineStats.NoteJob(ran.Select(r => r.EngineKey), ran[0].EngineKey); // the list is best first
+        EngineStats.NoteJob(engines, ran[0].EngineKey); // the list is best first
       }
     }
 

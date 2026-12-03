@@ -349,7 +349,7 @@
     <value>Marque las chapas que ya están cortadas</value>
   </data>
   <data name="Hint_RunsList" xml:space="preserve">
-    <value>💡 Cada pulsación de Borrador o Anidar añade un anidado completo de todo el pedido, una fila por motor (un borrador en su propia fila «Borrador»). El mejor está arriba (★): todas las piezas colocadas, menos chapas, el mayor retal (el mayor rectángulo libre, An × L), la ejecución más rápida. Clic en un encabezado = ordenar. Clic en una fila = vista previa, doble clic = disposición.</value>
+    <value>💡 Cada ejecución de Borrador o Anidar añade un anidado completo de todo el pedido en su propia fila; «×» junto al botón ejecuta el motor esas veces con semillas nuevas y muestra el mejor. El mejor está arriba (★): todas las piezas colocadas, menos chapas, el mayor retal (el mayor rectángulo libre, An × L), la ejecución más rápida. Clic en un encabezado = ordenar. Clic en una fila = vista previa, doble clic = disposición.</value>
   </data>
   <data name="Kpi_PartsPlaced" xml:space="preserve">
     <value>Piezas colocadas:</value>
@@ -2092,5 +2092,11 @@ guardado {1}</value>
   </data>
   <data name="Rep_PictureN" xml:space="preserve">
     <value>Imagen {0} de {1}</value>
+  </data>
+  <data name="Nest_RunOf" xml:space="preserve">
+    <value>Ejecución {0} de {1}</value>
+  </data>
+  <data name="Tip_NestRepeats" xml:space="preserve">
+    <value>Cuántas veces una pulsación ejecuta el motor, cada vez con semillas nuevas. Cada ejecución es una fila de la lista de variantes; se muestra la mejor.</value>
   </data>
 </root>

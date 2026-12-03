@@ -349,7 +349,7 @@
     <value>Tick the sheets that are already cut</value>
   </data>
   <data name="Hint_RunsList" xml:space="preserve">
-    <value>💡 Every press of Draft or Nest adds a finished nest of the whole job, one row per engine (a draft is its own row, “Draft”). The best is on top (★): every part placed, fewest sheets, the largest offcut (the biggest clean rectangle left, W × H), the quicker run. Click a column header to sort. Click a row to preview, double-click for the layout.</value>
+    <value>💡 Every run of Draft or Nest adds a finished nest of the whole job as its own row; “×” beside the button runs the engine that many times on new seeds and shows the best. The best is on top (★): every part placed, fewest sheets, the largest offcut (the biggest clean rectangle left, W × H), the quicker run. Click a column header to sort. Click a row to preview, double-click for the layout.</value>
   </data>
   <data name="Kpi_PartsPlaced" xml:space="preserve">
     <value>Parts placed:</value>
@@ -2092,5 +2092,11 @@ Open the folder?</value>
   </data>
   <data name="Rep_PictureN" xml:space="preserve">
     <value>Picture {0} of {1}</value>
+  </data>
+  <data name="Nest_RunOf" xml:space="preserve">
+    <value>Run {0} of {1}</value>
+  </data>
+  <data name="Tip_NestRepeats" xml:space="preserve">
+    <value>How many times one press runs the engine, each time on new seeds. Every run is a row of the variants list; the best is shown.</value>
   </data>
 </root>

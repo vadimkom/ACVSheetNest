@@ -123,6 +123,11 @@ namespace DeepNestSharp
     /// 1 = Draft (the quick quote). Per machine, like the other nesting choices.</summary>
     public int NestMode { get; set; }
 
+    /// <summary>How many times one press of the Nest button runs the engine, each on new seeds, every run a row
+    /// of the variants list and the best shown (2026-12-03, the user: "run Sparrow 4 times and pick the best").
+    /// 0 from an older file = 1. Per machine.</summary>
+    public int NestRepeats { get; set; }
+
     /// <summary>Parts laid from the right edge of the sheet, the offcut left at the left (2026-11-10, the
     /// user: "our laser cuts from right to left"). Per machine, like the laser it suits.</summary>
     public bool NestFromRight { get; set; }
