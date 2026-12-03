@@ -98,6 +98,10 @@ namespace DeepNestSharp.RasterNest
     {
       string engine = EngineName(exe);
       string? folder = null;
+      // The tries of a sheet run at once and can fail in the same millisecond: two of them picked the same
+      // folder, the second copy of job.json threw, and its failure came back with no folder (2026-12-03,
+      // EngineFailuresFixture failing alone). One at a time; failures are rare.
+      lock (SaveLock)
       try
       {
         Directory.CreateDirectory(Root);
@@ -137,6 +141,8 @@ namespace DeepNestSharp.RasterNest
 
       return new EngineFailure(engine, kind, exitCode, seconds, folder);
     }
+
+    private static readonly object SaveLock = new object();
 
     /// <summary>Keeps the newest <see cref="Keep"/> folders.</summary>
     private static void Prune()

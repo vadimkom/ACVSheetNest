@@ -54,5 +54,52 @@ namespace DeepNestSharp.RasterNest
 
       return (listed, engines.Where(e => !listed.Contains(e)).ToList());
     }
+
+    internal const string VersionsFileName = "versions.txt";
+
+    /// <summary>
+    /// The engines' versions from <paramref name="dir"/>\versions.txt (2026-12-03, the user: "show the
+    /// engines' versions, -rust can go"): one engine per line, its name (as in order.txt) and its version,
+    /// e.g. <c>opus55-rust v5</c>; # comments. Empty when the file is missing or unreadable.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string> ReadVersions(string dir)
+    {
+      try
+      {
+        string path = Path.Combine(dir, VersionsFileName);
+        return File.Exists(path) ? ParseVersions(File.ReadAllLines(path)) : new Dictionary<string, string>();
+      }
+      catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+      {
+        return new Dictionary<string, string>();
+      }
+    }
+
+    internal static IReadOnlyDictionary<string, string> ParseVersions(IEnumerable<string> lines)
+    {
+      var versions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+      foreach (string line in lines.Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith("#", StringComparison.Ordinal)))
+      {
+        int space = line.IndexOfAny(new[] { ' ', '\t' });
+        if (space > 0 && !versions.ContainsKey(line[..space]))
+        {
+          versions[line[..space]] = line[(space + 1)..].Trim();
+        }
+      }
+
+      return versions;
+    }
+
+    /// <summary>
+    /// An engine's name as the operator reads it: a "-rust" ending dropped (it told the Rust build from the
+    /// Go one while both shipped), <paramref name="geometryName"/> for "geometry", and the version after it.
+    /// </summary>
+    internal static string Shown(string name, IReadOnlyDictionary<string, string> versions, string geometryName)
+    {
+      string shown = string.Equals(name, "geometry", StringComparison.OrdinalIgnoreCase) ? geometryName
+        : name.EndsWith("-rust", StringComparison.OrdinalIgnoreCase) && name.Length > 5 ? name[..^5]
+        : name;
+      return versions.TryGetValue(name, out string? v) && !string.IsNullOrEmpty(v) ? shown + " " + v : shown;
+    }
   }
 }

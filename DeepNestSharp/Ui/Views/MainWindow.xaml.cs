@@ -3518,11 +3518,15 @@ namespace DeepNestSharp.Ui.Views
     private static string NestModeText(int mode, string? engine, bool named)
       => Localization.Get(mode == 1 ? "Btn_NestDraft" : "Btn_NestCut") + (named ? "  ·  " + EngineShown(EngineLabel(engine)) : string.Empty);
 
-    /// <summary>An engine's name as the operator reads it: the rectangles-and-discs engine "geometry" is
-    /// «Геометрия» in each language (2026-12-02, the user); the others by their file name. The file name
-    /// stays the key of order.txt, the saved choice and the statistics.</summary>
+    /// <summary>An engine's name as the operator reads it (<see cref="EngineOrder.Shown"/>): the
+    /// rectangles-and-discs engine "geometry" is «Геометрия» in each language (2026-12-02, the user), the
+    /// others their file name without "-rust", each with its version from engines\versions.txt (2026-12-03).
+    /// The file name stays the key of order.txt, the saved choice and the statistics.</summary>
     internal static string EngineShown(string label)
-      => string.Equals(label, "geometry", System.StringComparison.OrdinalIgnoreCase) ? Localization.Get("Engine_Geometry") : label;
+      => string.IsNullOrEmpty(label) ? label : EngineOrder.Shown(label, EngineVersions.Value, Localization.Get("Engine_Geometry"));
+
+    private static readonly System.Lazy<IReadOnlyDictionary<string, string>> EngineVersions =
+      new(() => EngineOrder.ReadVersions(System.IO.Path.Combine(System.AppContext.BaseDirectory, "engines")));
 
     private System.Windows.Controls.MenuItem NestModeItem(int mode, string? engine, bool named)
     {
@@ -3556,7 +3560,9 @@ namespace DeepNestSharp.Ui.Views
       this.RefreshNestModeButton();
     }
 
-    /// <summary>The main button names the mode it will run, and the engine when it is not Sparrow.</summary>
+    /// <summary>The main button names the mode it will run, and for Nest the engine, Sparrow too whenever
+    /// there is another to pick (2026-12-03, the user: "Sparrow is not written on the button, the others
+    /// are"). Draft is Sparrow's alone and is not named.</summary>
     private void RefreshNestModeButton()
     {
       if (this.btnStartNest == null)
@@ -3564,7 +3570,8 @@ namespace DeepNestSharp.Ui.Views
         return;
       }
 
-      this.btnStartNest.Content = NestModeText(this.nestMode, CurrentEngine, CurrentEngine != null);
+      bool named = this.nestMode != 1 && (CurrentEngine != null || RNestInstalled || OtherEngines().Any());
+      this.btnStartNest.Content = NestModeText(this.nestMode, CurrentEngine, named);
       this.btnStartNest.ToolTip = Localization.Get(this.nestMode == 1 ? "Tip_NestDraft" : "Tip_StartNest");
     }
 

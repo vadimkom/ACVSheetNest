@@ -34,7 +34,7 @@
     <value>експорт в DXF</value>
   </data>
   <data name="About_Engine" xml:space="preserve">
-    <value>двигателят за разкрой (MIT) и геометричната му библиотека jagua-rs (MPL-2.0)</value>
+    <value>алгоритъмът за разкрой (MIT) и геометричната му библиотека jagua-rs (MPL-2.0)</value>
   </data>
   <data name="About_License" xml:space="preserve">
     <value>Софтуер с отворен код, лиценз MIT.</value>
@@ -184,7 +184,7 @@
     <value>Време</value>
   </data>
   <data name="Col_RunEngine" xml:space="preserve">
-    <value>Двигател</value>
+    <value>Алгоритъм</value>
   </data>
   <data name="Col_RunOffcut" xml:space="preserve">
     <value>Остатък</value>
@@ -349,7 +349,7 @@
     <value>Отбележете листовете, които вече са изрязани</value>
   </data>
   <data name="Hint_RunsList" xml:space="preserve">
-    <value>💡 Всяко натискане на „Чернова“ или „Разкрой“ добавя готов разкрой на цялата поръчка, по ред за двигател (черновата — отделен ред „Чернова“). Отгоре е най-добрият (★): всички детайли, по-малко листове, по-голям остатък (най-големият чист правоъгълник, Ш × Д), по-бърз. Щракване върху заглавие — сортиране. Щракване върху ред — преглед, двойно — към разкроя.</value>
+    <value>💡 Всяко натискане на „Чернова“ или „Разкрой“ добавя готов разкрой на цялата поръчка, по ред за алгоритъм (черновата — отделен ред „Чернова“). Отгоре е най-добрият (★): всички детайли, по-малко листове, по-голям остатък (най-големият чист правоъгълник, Ш × Д), по-бърз. Щракване върху заглавие — сортиране. Щракване върху ред — преглед, двойно — към разкроя.</value>
   </data>
   <data name="Kpi_PartsPlaced" xml:space="preserve">
     <value>Разположени детайли:</value>
@@ -581,7 +581,7 @@
 https://github.com/vadimkom/ACVSheetNest/issues</value>
   </data>
   <data name="Msg_NoEngine" xml:space="preserve">
-    <value>Двигателят за разкрой (sparrow.exe) не е намерен. Той се доставя с програмата: преинсталирайте я или задайте пътя в променливата на средата SHEETNEST_SPARROW.</value>
+    <value>Алгоритъмът за разкрой (sparrow.exe) не е намерен. Той се доставя с програмата: преинсталирайте я или задайте пътя в променливата на средата SHEETNEST_SPARROW.</value>
   </data>
   <data name="Msg_NoResult" xml:space="preserve">
     <value>Разкроят не даде резултат.</value>
@@ -2019,7 +2019,7 @@ SheetNest отваря проекти (*.dnest) и чертежи DXF и SC2000 
 запазен {1}</value>
   </data>
   <data name="Msg_EngineFailed" xml:space="preserve">
-    <value>Двигателят „{0}“ не успя да разкрои листа {1}: {2}.</value>
+    <value>Алгоритъмът „{0}“ не успя да разкрои листа {1}: {2}.</value>
   </data>
   <data name="EngineFail_NoAnswer" xml:space="preserve">
     <value>той спря без отговор (код {0})</value>
@@ -2034,10 +2034,10 @@ SheetNest отваря проекти (*.dnest) и чертежи DXF и SC2000 
     <value>Още грешки: {0}.</value>
   </data>
   <data name="Msg_EngineTryAnother" xml:space="preserve">
-    <value>Изберете друг двигател от менюто ▾ до бутона за разкрой и стартирайте отново.</value>
+    <value>Изберете друг алгоритъм от менюто ▾ до бутона за разкрой и стартирайте отново.</value>
   </data>
   <data name="Msg_EngineFailureKept" xml:space="preserve">
-    <value>Задачата и изходът на двигателя са запазени за автора му:
+    <value>Задачата и изходът на алгоритъма са запазени за автора му:
 {0}
 
 Да се отвори ли папката?</value>

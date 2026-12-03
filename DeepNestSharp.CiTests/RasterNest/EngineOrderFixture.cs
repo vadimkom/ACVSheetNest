@@ -35,6 +35,38 @@ namespace DeepNestSharp.CiTests.RasterNest
     }
 
     [Fact]
+    public void AnEngineIsShownWithoutRustAndWithItsVersion()
+    {
+      var versions = EngineOrder.ParseVersions(new[] { "# comment", "", " opus55-rust  v5 ", "geometry v1", "neon-rust", "opus55-rust v9" });
+      versions.Should().HaveCount(2);
+
+      EngineOrder.Shown("opus55-rust", versions, "Геометрия").Should().Be("opus55 v5");
+      EngineOrder.Shown("OPUS55-RUST", versions, "Геометрия").Should().Be("OPUS55 v5");
+      EngineOrder.Shown("geometry", versions, "Геометрия").Should().Be("Геометрия v1");
+      EngineOrder.Shown("neon-rust", versions, "Геометрия").Should().Be("neon", "a line with no version gives none");
+      EngineOrder.Shown("Sparrow", versions, "Геометрия").Should().Be("Sparrow");
+      EngineOrder.Shown("-rust", versions, "Геометрия").Should().Be("-rust");
+    }
+
+    [Fact]
+    public void TheShippedVersionsNameOnlyEnginesThatShip()
+    {
+      string dir = Path.Combine(System.AppContext.BaseDirectory, "..", "..", "..", "..", "SparrowEngine", "engines");
+      var versions = EngineOrder.ReadVersions(dir);
+      versions.Should().NotBeEmpty();
+      foreach (string name in versions.Keys)
+      {
+        bool known = name == "Sparrow" || name == "RNest" || File.Exists(Path.Combine(dir, name + ".exe"));
+        known.Should().BeTrue($"{name} is listed in versions.txt");
+      }
+
+      foreach (string exe in Directory.GetFiles(dir, "*.exe"))
+      {
+        versions.Should().ContainKey(Path.GetFileNameWithoutExtension(exe), "every shipped engine shows its version");
+      }
+    }
+
+    [Fact]
     public void TheShippedOrderNamesOnlyEnginesThatShip()
     {
       string dir = Path.Combine(System.AppContext.BaseDirectory, "..", "..", "..", "..", "SparrowEngine", "engines");
