@@ -58,7 +58,6 @@ namespace DeepNestSharp.Ui.Views
       public (double W, double H)? Offcut { get; set; }
 
       // Sort keys of the columns (the list sorts on a click on a header).
-      public double Utilization => this.Result?.MaterialUtilization ?? 0;
       public int Placed => this.Result?.TotalPlacedCount ?? 0;
       public int Sheets => this.Result?.UsedSheets.Count ?? 0;
       public double OffcutArea => this.Offcut is { } o ? o.W * o.H : 0;
@@ -4396,10 +4395,10 @@ namespace DeepNestSharp.Ui.Views
 
     /// <summary>
     /// Which of two variants is better: &gt; 0 when <paramref name="a"/> is. Every part placed, then fewest
-    /// sheets, then most material used (it differs only when the sheets differ in size), then the largest
-    /// offcut, then the quicker run (2026-11-23, the user: utilisation is the same for every engine that lays
-    /// the job on as many sheets, and the time did not count). Utilisation within 0.1 %, an offcut within
-    /// 0.2 % of the sheet and times within half a second count as equal: below that is the grid and the clock.
+    /// sheets, then the largest offcut, then the quicker run (2026-11-23, the user: the time did not count;
+    /// 2026-12-03, the user: utilisation is the same for every engine that lays the job on as many sheets, so
+    /// it is neither a column nor a rule any more). An offcut within 0.2 % of the sheet and times within half
+    /// a second count as equal: below that is the grid and the clock.
     /// </summary>
     internal static int CompareRuns(NestRunHistoryItem a, NestRunHistoryItem b)
     {
@@ -4413,11 +4412,6 @@ namespace DeepNestSharp.Ui.Views
       if (c != 0)
       {
         return c;
-      }
-
-      if (Math.Abs(a.Utilization - b.Utilization) > 0.001)
-      {
-        return a.Utilization.CompareTo(b.Utilization);
       }
 
       double sheetArea = Math.Max(SheetArea(a.Result), SheetArea(b.Result));
@@ -4444,7 +4438,6 @@ namespace DeepNestSharp.Ui.Views
     private (string Key, string Property, bool LargestFirst)? RunColumn(GridViewColumn column)
     {
       if (column == this.colHeaderRunNum) return ("Col_RunNum", nameof(NestRunHistoryItem.RunNumber), false);
-      if (column == this.colHeaderRunUtil) return ("Col_RunUtil", nameof(NestRunHistoryItem.Utilization), true);
       if (column == this.colHeaderRunPlaced) return ("Col_RunPlaced", nameof(NestRunHistoryItem.Placed), true);
       if (column == this.colHeaderRunSheets) return ("Col_RunSheets", nameof(NestRunHistoryItem.Sheets), false);
       if (column == this.colHeaderRunOffcut) return ("Col_RunOffcut", nameof(NestRunHistoryItem.OffcutArea), true);
@@ -4455,7 +4448,7 @@ namespace DeepNestSharp.Ui.Views
 
     private void UpdateRunHeaders()
     {
-      foreach (var column in new[] { this.colHeaderRunNum, this.colHeaderRunUtil, this.colHeaderRunPlaced, this.colHeaderRunSheets, this.colHeaderRunOffcut, this.colHeaderRunTime, this.colHeaderRunEngine })
+      foreach (var column in new[] { this.colHeaderRunNum,this.colHeaderRunPlaced, this.colHeaderRunSheets, this.colHeaderRunOffcut, this.colHeaderRunTime, this.colHeaderRunEngine })
       {
         if (column == null || this.RunColumn(column) is not { } c)
         {

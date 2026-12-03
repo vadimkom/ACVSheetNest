@@ -612,13 +612,6 @@
                 <ListView.View>
                   <GridView ColumnHeaderContainerStyle="{StaticResource CompactColumnHeader}">
                     <GridViewColumn x:Name="colHeaderRunNum" Header="№" Width="40" DisplayMemberBinding="{Binding RunLabel}" />
-                    <GridViewColumn x:Name="colHeaderRunUtil" Header="% Утилиз." Width="84">
-                      <GridViewColumn.CellTemplate>
-                        <DataTemplate>
-                          <TextBlock Text="{Binding UtilizationText}" FontWeight="Bold" Foreground="{DynamicResource Brush.Accent}" />
-                        </DataTemplate>
-                      </GridViewColumn.CellTemplate>
-                    </GridViewColumn>
                     <GridViewColumn x:Name="colHeaderRunPlaced" Header="Размещено" Width="88" DisplayMemberBinding="{Binding PlacedText}" />
                     <GridViewColumn x:Name="colHeaderRunSheets" Header="Листов" Width="60" DisplayMemberBinding="{Binding SheetsText}" />
                     <GridViewColumn x:Name="colHeaderRunOffcut" Header="Остаток" Width="84" DisplayMemberBinding="{Binding OffcutText}" />
