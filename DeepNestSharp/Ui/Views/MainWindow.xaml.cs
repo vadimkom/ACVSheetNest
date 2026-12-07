@@ -87,12 +87,43 @@ namespace DeepNestSharp.Ui.Views
       /// <summary>The engine that laid it (Sparrow, RNest, or an engine's file name), "Draft" for a Draft, "Rows" for rows alone; empty for a saved nest.</summary>
       public string EngineText
       {
-        get => this.IsRows ? Localization.Get("Run_Rows") : this.IsDraft ? Localization.Get("Run_Draft") : EngineShown(this.engineText);
+        get
+        {
+          string engine = this.IsRows ? Localization.Get("Run_Rows") : this.IsDraft ? Localization.Get("Run_Draft") : EngineShown(this.engineText);
+          return this.Repeats is { } plan
+            ? Localization.Format(plan.LessSomeParts ? "Run_RepeatsLess" : "Run_Repeats", engine, plan.Repeats, plan.ProductsPerSheet)
+            : engine;
+        }
+
         set => this.engineText = value ?? string.Empty;
       }
 
+      /// <summary>One sheet repeated and the rest (<see cref="SparrowNestService.RepeatedSheets"/>); null for a nest.</summary>
+      internal SparrowNestService.RepeatPlan Repeats { get; set; }
+
       /// <summary>The engine and whether a Draft (<see cref="EngineStats.Key"/>): one row per key; empty for a saved nest.</summary>
       public string EngineKey { get; set; } = string.Empty;
+
+      /// <summary>
+      /// The first seed of the run's race (its seed offset + 1): every sheet tries seeds from it up, so the
+      /// engine, the effort and this number lay the job again (2026-12-07, the user: the seeds in the list, to
+      /// reproduce a bad run). Null for a saved nest and for rows laid without an engine.
+      /// </summary>
+      public int? FirstSeed { get; set; }
+
+      public string SeedText => this.FirstSeed?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—";
+
+      /// <summary>Sort key of the seed column.</summary>
+      public int SeedSort => this.FirstSeed ?? -1;
+
+      /// <summary>What the run was started with, for "Repeat with this seed": the mode (0 Nest, 1 Draft),
+      /// the engine key (null Sparrow, <see cref="RNestKey"/>, or an engine's path), and the fill share when
+      /// it filled an offcut.</summary>
+      public int RunMode { get; set; }
+
+      public string? RunEngine { get; set; }
+
+      public double? FillMinShare { get; set; }
     }
 
     public class ReportSheetRow
@@ -152,6 +183,12 @@ namespace DeepNestSharp.Ui.Views
     private DeepNestSharp.RasterNest.NestEffort nestEffort =DeepNestSharp.RasterNest.NestEffortDefaults.Default; // how hard the nester searches (SessionState)
     private bool lastRunWasDraft; // the variant being added came from the Draft button, and is labelled so
     private string lastRunEngine = string.Empty; // the engine that laid it, for the Engine column
+    // What the last run was started with, kept on its row for "Repeat with this seed".
+    private int lastRunMode;
+    private string? lastRunEngineKey;
+    private double? lastRunFillShare;
+    // Set by "Repeat with this seed" for the next run only: its seed offset instead of the engine's next one.
+    private int? seedOffsetOverride;
     private bool preferRectOffcut; // cut the last sheet's leftover off as a rectangular offcut (SessionState)
     private int offcutDirection; // 0 = end, 1 = side, 2 = both (SessionState.OffcutDirection)
     private double offcutSpacing = -1; // gap parts→offcut cut line; -1 = default to part spacing (SessionState)
@@ -514,7 +551,7 @@ namespace DeepNestSharp.Ui.Views
           return;
         }
 
-        this.ShowUpdateNotice(result.Value.Latest, result.Value.Url, result.Value.MsiUrl);
+        this.ShowUpdateNotice(result.Value.Latest, result.Value.Url, result.Value.MsiUrl, result.Value.PackUrl, result.Value.FilesUrl);
       }
       catch
       {
@@ -522,16 +559,20 @@ namespace DeepNestSharp.Ui.Views
       }
     }
 
-    private void ShowUpdateNotice(Version latest, string url, string msiUrl)
+    private void ShowUpdateNotice(Version latest, string url, string msiUrl, string packUrl, string filesUrl)
     {
       this.updateUrl = url;
       this.updateMsiUrl = msiUrl;
+      this.updatePackUrl = packUrl;
+      this.updateFilesUrl = filesUrl;
       this.updateVersion = latest;
       this.updateNotice.Text = Localization.Format("Upd_Notice", latest.ToString(3));
       this.updateNotice.Visibility = Visibility.Visible;
     }
 
     private string updateMsiUrl;
+    private string updatePackUrl;
+    private string updateFilesUrl;
     private Version updateVersion;
 
     /// <summary>The install script of an update the operator agreed to; it runs when this copy closes.</summary>
@@ -542,7 +583,7 @@ namespace DeepNestSharp.Ui.Views
     /// again, all on one press. The release page is a button away for what is new. The download can be
     /// stopped; a failed one says why and leaves everything as it was.
     /// </summary>
-    private void ShowUpdateWindow(Version latest, string pageUrl, string msiUrl)
+    private void ShowUpdateWindow(Version latest, string pageUrl, string msiUrl, string packUrl = null, string filesUrl = null)
     {
       var current = UpdateChecker.CurrentVersion;
       var text = new TextBlock
@@ -554,7 +595,7 @@ namespace DeepNestSharp.Ui.Views
       };
       var bar = new ProgressBar { Height = 16, Minimum = 0, Maximum = 1, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 6) };
       var status = new TextBlock { TextWrapping = TextWrapping.Wrap, MaxWidth = 440, Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed };
-      var install = new Button { Content = Localization.Get("Upd_Install"), IsDefault = true, MinWidth = 150, Margin = new Thickness(0, 0, 8, 0), IsEnabled = msiUrl != null };
+      var install = new Button { Content = Localization.Get("Upd_Install"), IsDefault = true, MinWidth = 150, Margin = new Thickness(0, 0, 8, 0), IsEnabled = msiUrl != null || (packUrl != null && filesUrl != null) };
       var news = new Button { Content = Localization.Get("Upd_WhatsNew"), MinWidth = 100, Margin = new Thickness(0, 0, 8, 0) };
       var later = new Button { Content = Localization.Get("Upd_Later"), IsCancel = true, MinWidth = 90 };
       var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
@@ -596,8 +637,30 @@ namespace DeepNestSharp.Ui.Views
         });
         try
         {
-          string msi = await UpdateChecker.DownloadAsync(msiUrl, progress, downloading.Token);
-          script = UpdateChecker.WriteInstallScript(msi, Environment.ProcessId);
+          // Only what changed (1.1.116, the user): the pack when the runtime here is the release's and this is
+          // the installed copy; otherwise, or when the pack fails, the installer as before.
+          string installDir = InstalledFolder();
+          if (packUrl != null && filesUrl != null && installDir != null)
+          {
+            try
+            {
+              var pack = await UpdateChecker.DownloadPackAsync(packUrl, filesUrl, installDir, progress, downloading.Token);
+              if (pack != null)
+              {
+                script = UpdateChecker.WritePackScript(pack.Value.Staging, installDir, pack.Value.Removals, Environment.ProcessId);
+              }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && msiUrl != null)
+            {
+              CrashReporter.Save(ex, "update-pack");
+            }
+          }
+
+          if (script == null)
+          {
+            string msi = await UpdateChecker.DownloadAsync(msiUrl, progress, downloading.Token);
+            script = UpdateChecker.WriteInstallScript(msi, Environment.ProcessId);
+          }
           window.DialogResult = true;
         }
         catch (OperationCanceledException)
@@ -624,6 +687,27 @@ namespace DeepNestSharp.Ui.Views
       this.Close();
     }
 
+    /// <summary>This program's folder when it is the copy the installer put there (HKCU\Software\SheetNest,
+    /// InstallFolder); null for a build run from elsewhere, which an update pack must never overwrite.</summary>
+    private static string InstalledFolder()
+    {
+      try
+      {
+        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\SheetNest");
+        string installed = key?.GetValue("InstallFolder") as string;
+        if (string.IsNullOrWhiteSpace(installed))
+        {
+          return null;
+        }
+
+        string here = System.IO.Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\');
+        return string.Equals(System.IO.Path.GetFullPath(installed).TrimEnd('\\'), here, StringComparison.OrdinalIgnoreCase) ? here : null;
+      }
+      catch
+      {
+        return null;
+      }
+    }
     /// <summary>Help menu: check GitHub on demand and report the outcome.</summary>
     private void OnSendFeedback(object sender, RoutedEventArgs e)
     {
@@ -677,8 +761,8 @@ namespace DeepNestSharp.Ui.Views
           return;
         }
 
-        this.ShowUpdateNotice(result.Value.Latest, result.Value.Url, result.Value.MsiUrl);
-        this.ShowUpdateWindow(result.Value.Latest, result.Value.Url, result.Value.MsiUrl);
+        this.ShowUpdateNotice(result.Value.Latest, result.Value.Url, result.Value.MsiUrl, result.Value.PackUrl, result.Value.FilesUrl);
+        this.ShowUpdateWindow(result.Value.Latest, result.Value.Url, result.Value.MsiUrl, result.Value.PackUrl, result.Value.FilesUrl);
       }
       catch (Exception ex)
       {
@@ -691,7 +775,7 @@ namespace DeepNestSharp.Ui.Views
     {
       if (this.updateVersion != null)
       {
-        this.ShowUpdateWindow(this.updateVersion, this.updateUrl, this.updateMsiUrl);
+        this.ShowUpdateWindow(this.updateVersion, this.updateUrl, this.updateMsiUrl, this.updatePackUrl, this.updateFilesUrl);
       }
       else if (!string.IsNullOrEmpty(this.updateUrl))
       {
@@ -3063,6 +3147,9 @@ namespace DeepNestSharp.Ui.Views
 
       this.lastRunWasDraft = runEffort == DeepNestSharp.RasterNest.NestEffort.Draft;
       this.lastRunEngine = EngineLabel(CurrentEngine);
+      this.lastRunMode = this.nestMode;
+      this.lastRunEngineKey = CurrentEngine;
+      this.lastRunFillShare = fillMinShare;
 
       // If there is already a nest result, discard it and return the sheets it used to the stock
       // before recalculating from scratch.
@@ -3230,8 +3317,12 @@ namespace DeepNestSharp.Ui.Views
 
         // Sheets no try of the engine could lay, noted by the work started below (and only by it).
         // Taken here, once the run really starts: a press stopped by a check above costs the engine no seeds.
-        this.runSeedOffset = NextSeedOffset(this.runSeedOffsets, this.LastRunKey);
+        // A repeat takes the row's seeds and leaves the engine's own counter where it was.
+        this.runSeedOffset = this.seedOffsetOverride ?? NextSeedOffset(this.runSeedOffsets, this.LastRunKey);
+        this.seedOffsetOverride = null;
         var engineFailures = EngineFailures.Collect();
+        INestResult repeated = null;
+        double repeatedSeconds = 0;
         var (result, error) = await Task.Run(() =>
         {
           // The sparrow engine: dense collision-separation nesting, per-sheet, corner-compacted, with
@@ -3290,6 +3381,41 @@ namespace DeepNestSharp.Ui.Views
             stockShapes: sheetShapes,
             fillAsKit: !fillToMaximum,
             fromRight: fromRight);
+
+          // An order of several identical products is also laid as one sheet repeated and the rest (2026-12-04,
+          // the user: "show both, it depends"): its own row in the variants list, once per press.
+          // Only where repeats can pay: at least three sheets (two repeated and the rest) and as many products.
+          if (r != null && run == runs && !token.IsCancellationRequested && r.UsedSheets.Count >= 3 && SparrowNestService.Products(parts) >= 3)
+          {
+            var repeatWatch = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+              repeated = SparrowNestService.RepeatedSheets(
+              parts,
+              sheetStock,
+              sheetShapes,
+              rotations,
+              spacing,
+              margin,
+              5,
+              sparrowExe,
+              out _,
+              token,
+              runEffort,
+              geometryTolerance: CommonLineDefaults.DefaultGeometryToleranceInches * unitScale,
+              commonLineGap: config.CommonLineGapInches * unitScale,
+              commonLineMaxClusterParts: config.CommonLineMaxClusterParts,
+              seedOffset: this.runSeedOffset,
+              fromRight: fromRight);
+            }
+            catch (Exception ex) when (IsCancellation(ex))
+            {
+              repeated = null; // stopped while the repeats were searched: the nest itself stands
+            }
+
+            repeatedSeconds = repeatWatch.Elapsed.TotalSeconds;
+          }
+
           return (r, err);
         });
 
@@ -3321,6 +3447,25 @@ namespace DeepNestSharp.Ui.Views
         this.ShowNestResult(project, result, fillMinShare != null);
         this.AddFinishedNest(result);
         this.NoteRunStats(project, result);
+        if (repeated != null)
+        {
+          // Beside the nest, as a row of its own; the better of the two goes on screen (2026-12-04, the user:
+          // "13 + 1 is easier to cut and a sheet less, why is the ordinary one selected?").
+          var shown = this.runsListView.SelectedItem;
+          this.AddFinishedNest(repeated, repeatedSeconds);
+          var nestRow = this.nestRuns.FirstOrDefault(r => ReferenceEquals(r.Result, result));
+          var repeatedRow = this.nestRuns.FirstOrDefault(r => ReferenceEquals(r.Result, repeated));
+          if (repeatedRow != null && (nestRow == null || CompareRuns(repeatedRow, nestRow) >= 0))
+          {
+            this.ShowNestResult(project, repeated, fillMinShare != null);
+            this.runsListView.SelectedItem = repeatedRow;
+            this.runsListView.ScrollIntoView(repeatedRow);
+          }
+          else
+          {
+            this.runsListView.SelectedItem = shown;
+          }
+        }
 
         // Not enough sheets for the whole order? Say so clearly — don't let a partial nest pass as done.
         // With an unlimited size in the stock the job never ran OUT of sheets, so telling the operator to
@@ -4499,6 +4644,13 @@ namespace DeepNestSharp.Ui.Views
         return c;
       }
 
+      // On as many sheets, one sheet repeated and the rest is the easier one to cut.
+      c = (a.Repeats != null).CompareTo(b.Repeats != null);
+      if (c != 0)
+      {
+        return c;
+      }
+
       double sheetArea = Math.Max(SheetArea(a.Result), SheetArea(b.Result));
       if (a.Offcut != null && b.Offcut != null && Math.Abs(a.OffcutArea - b.OffcutArea) > 0.002 * sheetArea)
       {
@@ -4528,12 +4680,13 @@ namespace DeepNestSharp.Ui.Views
       if (column == this.colHeaderRunOffcut) return ("Col_RunOffcut", nameof(NestRunHistoryItem.OffcutArea), true);
       if (column == this.colHeaderRunTime) return ("Col_RunTime", nameof(NestRunHistoryItem.Seconds), false);
       if (column == this.colHeaderRunEngine) return ("Col_RunEngine", nameof(NestRunHistoryItem.EngineText), false);
+      if (column == this.colHeaderRunSeed) return ("Col_RunSeed", nameof(NestRunHistoryItem.SeedSort), false);
       return null;
     }
 
     private void UpdateRunHeaders()
     {
-      foreach (var column in new[] { this.colHeaderRunNum,this.colHeaderRunPlaced, this.colHeaderRunSheets, this.colHeaderRunOffcut, this.colHeaderRunTime, this.colHeaderRunEngine })
+      foreach (var column in new[] { this.colHeaderRunNum,this.colHeaderRunPlaced, this.colHeaderRunSheets, this.colHeaderRunOffcut, this.colHeaderRunTime, this.colHeaderRunEngine, this.colHeaderRunSeed })
       {
         if (column == null || this.RunColumn(column) is not { } c)
         {
@@ -4590,7 +4743,7 @@ namespace DeepNestSharp.Ui.Views
     /// information about the bad runs", the list kept only each engine's best since 2026-11-19). Rows go best
     /// first (<see cref="CompareRuns"/>), the best starred. Rows laid without an engine keep one row.
     /// </summary>
-    private void AddFinishedNest(INestResult result)
+    private void AddFinishedNest(INestResult result, double? seconds = null)
     {
       bool rowsOnly = SparrowNestService.IsRowsOnly(result);
       string key = rowsOnly ? RowsRunKey : this.LastRunKey;
@@ -4602,13 +4755,20 @@ namespace DeepNestSharp.Ui.Views
         UtilizationText = FormattableString.Invariant($"{result.MaterialUtilization * 100:0.#}%"),
         PlacedText = FormattableString.Invariant($"{result.TotalPlacedCount} / {result.TotalPartsCount}"),
         SheetsText = FormattableString.Invariant($"{result.UsedSheets.Count}"),
-        TimeText = NestElapsed(),
+        TimeText = seconds is double s
+          ? FormattableString.Invariant($"{(int)(s / 60)}:{(int)s % 60:00}")
+          : NestElapsed(),
         IsDraft = this.lastRunWasDraft && !rowsOnly,
         IsRows = rowsOnly,
-        Seconds = this.nestStopwatch?.Elapsed.TotalSeconds ?? double.PositiveInfinity,
+        Repeats = SparrowNestService.RepeatsOf(result),
+        Seconds = seconds ?? this.nestStopwatch?.Elapsed.TotalSeconds ?? double.PositiveInfinity,
         Offcut = RasterNest.LargestOffcut.Of(result, this.dxfViewer?.DefaultPartSpacing ?? 0),
         EngineText = this.lastRunEngine,
         EngineKey = key,
+        FirstSeed = rowsOnly ? null : this.runSeedOffset + 1,
+        RunMode = this.lastRunMode,
+        RunEngine = this.lastRunEngineKey,
+        FillMinShare = this.lastRunFillShare,
       };
 
       // Rows come out the same every time: one row of them, as before.
@@ -4703,6 +4863,78 @@ namespace DeepNestSharp.Ui.Views
         }
         ViewModel.NestMonitorViewModel.SelectedItem = item.Result;
         this.UpdateNestedInfo(item.Result);
+      }
+    }
+
+    /// <summary>A right click on a variant: "Repeat with this seed" (2026-12-07, the user: the seeds in the
+    /// list, to reproduce a run). Only for a row an engine laid in this session.</summary>
+    private void OnRunsListRightClick(object sender, MouseButtonEventArgs e)
+    {
+      var source = e.OriginalSource as DependencyObject;
+      while (source != null && source is not ListViewItem)
+      {
+        source = System.Windows.Media.VisualTreeHelper.GetParent(source);
+      }
+
+      if (source is not ListViewItem { DataContext: NestRunHistoryItem row })
+      {
+        return;
+      }
+
+      this.runsListView.SelectedItem = row;
+      var repeat = new MenuItem
+      {
+        Header = row.FirstSeed is int seed && row.FillMinShare == null ? Localization.Format("Menu_RepeatSeed", seed) : Localization.Get("Menu_RepeatSeedNone"),
+        IsEnabled = row.FirstSeed != null && row.FillMinShare == null && this.nestCts == null,
+      };
+      repeat.Click += async (_, __) => await this.RepeatRun(row);
+      var menu = new ContextMenu { PlacementTarget = this.runsListView };
+      menu.Items.Add(repeat);
+      menu.IsOpen = true;
+      e.Handled = true;
+    }
+
+    /// <summary>
+    /// Runs the job once more as the row was run: its mode, its engine and its seeds (the engine's own counter
+    /// is left alone). The engine picked on the button is put back afterwards. Not for a fill of an offcut:
+    /// that one depends on the stock it was given. The effort comes from the operator's profile file as on
+    /// any press, so an edit to it since changes the repeat too.
+    /// </summary>
+    private async Task RepeatRun(NestRunHistoryItem row)
+    {
+      if (this.nestCts != null || row.FirstSeed is not int firstSeed || row.FillMinShare != null)
+      {
+        return;
+      }
+
+      string? engine = row.RunEngine;
+      bool engineThere = engine == null
+        || (engine == RNestKey ? RNestInstalled : System.IO.File.Exists(engine));
+      if (!engineThere)
+      {
+        ViewModel.MessageService.DisplayMessageBox(
+          Localization.Format("Msg_RepeatEngineGone", row.EngineText),
+          Localization.Get("Title_Nest"),
+          DeepNestLib.MessageBoxIcon.Information);
+        return;
+      }
+
+      int mode = this.nestMode;
+      string? current = CurrentEngine;
+      this.SetNestMode(row.RunMode, engine);
+      this.seedOffsetOverride = firstSeed - 1;
+      double? pendingFill = this.pendingFillMinShare; // a fill asked for and not yet run waits for the button
+      this.pendingFillMinShare = null;
+      try
+      {
+        this.nestRunLabel = string.Empty;
+        await this.NestOnce(1, 1);
+      }
+      finally
+      {
+        this.seedOffsetOverride = null;
+        this.pendingFillMinShare = pendingFill;
+        this.SetNestMode(mode, current);
       }
     }
 

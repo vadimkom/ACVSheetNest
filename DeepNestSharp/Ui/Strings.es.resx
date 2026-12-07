@@ -186,6 +186,18 @@
   <data name="Col_RunEngine" xml:space="preserve">
     <value>Motor</value>
   </data>
+  <data name="Menu_RepeatSeed" xml:space="preserve">
+    <value>Repetir con la semilla {0}</value>
+  </data>
+  <data name="Menu_RepeatSeedNone" xml:space="preserve">
+    <value>No se puede repetir: no es de esta sesión o es un relleno de retal</value>
+  </data>
+  <data name="Msg_RepeatEngineGone" xml:space="preserve">
+    <value>El motor «{0}» ya no está instalado: esta variante no se puede repetir.</value>
+  </data>
+  <data name="Col_RunSeed" xml:space="preserve">
+    <value>Semilla</value>
+  </data>
   <data name="Col_RunOffcut" xml:space="preserve">
     <value>Retal</value>
   </data>
@@ -1132,6 +1144,12 @@ SheetNest abre proyectos (*.dnest) y dibujos DXF y SC2000 (*.dxf, *.chf).</value
   </data>
   <data name="Run_Draft" xml:space="preserve">
     <value>Borrador</value>
+  </data>
+  <data name="Run_Repeats" xml:space="preserve">
+    <value>{0} · misma chapa ×{1}, {2} productos</value>
+  </data>
+  <data name="Run_RepeatsLess" xml:space="preserve">
+    <value>{0} · misma chapa ×{1}, {2} productos menos una pieza</value>
   </data>
   <data name="Engine_Geometry" xml:space="preserve">
     <value>Geometría</value>

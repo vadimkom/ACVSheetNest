@@ -186,6 +186,18 @@
   <data name="Col_RunEngine" xml:space="preserve">
     <value>Алгоритъм</value>
   </data>
+  <data name="Menu_RepeatSeed" xml:space="preserve">
+    <value>Повтори със зърно {0}</value>
+  </data>
+  <data name="Menu_RepeatSeedNone" xml:space="preserve">
+    <value>Не може да се повтори: вариантът не е от тази сесия или е запълване на остатък</value>
+  </data>
+  <data name="Msg_RepeatEngineGone" xml:space="preserve">
+    <value>Алгоритъмът „{0}“ вече не е инсталиран: този вариант не може да се повтори.</value>
+  </data>
+  <data name="Col_RunSeed" xml:space="preserve">
+    <value>Зърно</value>
+  </data>
   <data name="Col_RunOffcut" xml:space="preserve">
     <value>Остатък</value>
   </data>
@@ -1132,6 +1144,12 @@ SheetNest отваря проекти (*.dnest) и чертежи DXF и SC2000 
   </data>
   <data name="Run_Draft" xml:space="preserve">
     <value>Чернова</value>
+  </data>
+  <data name="Run_Repeats" xml:space="preserve">
+    <value>{0} · еднакъв лист ×{1}, по {2} изд.</value>
+  </data>
+  <data name="Run_RepeatsLess" xml:space="preserve">
+    <value>{0} · еднакъв лист ×{1}, по {2} изд. без детайл</value>
   </data>
   <data name="Engine_Geometry" xml:space="preserve">
     <value>Геометрия</value>

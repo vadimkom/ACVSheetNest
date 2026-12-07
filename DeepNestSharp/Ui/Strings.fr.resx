@@ -186,6 +186,18 @@
   <data name="Col_RunEngine" xml:space="preserve">
     <value>Moteur</value>
   </data>
+  <data name="Menu_RepeatSeed" xml:space="preserve">
+    <value>Répéter avec la graine {0}</value>
+  </data>
+  <data name="Menu_RepeatSeedNone" xml:space="preserve">
+    <value>Impossible de répéter : pas de cette session, ou remplissage d'une chute</value>
+  </data>
+  <data name="Msg_RepeatEngineGone" xml:space="preserve">
+    <value>Le moteur « {0} » n'est plus installé : cette variante ne peut pas être répétée.</value>
+  </data>
+  <data name="Col_RunSeed" xml:space="preserve">
+    <value>Graine</value>
+  </data>
   <data name="Col_RunOffcut" xml:space="preserve">
     <value>Chute</value>
   </data>
@@ -1132,6 +1144,12 @@ Ouvrir la page de téléchargement ?</value>
   </data>
   <data name="Run_Draft" xml:space="preserve">
     <value>Brouillon</value>
+  </data>
+  <data name="Run_Repeats" xml:space="preserve">
+    <value>{0} · même tôle ×{1}, {2} produits</value>
+  </data>
+  <data name="Run_RepeatsLess" xml:space="preserve">
+    <value>{0} · même tôle ×{1}, {2} produits moins une pièce</value>
   </data>
   <data name="Engine_Geometry" xml:space="preserve">
     <value>Géométrie</value>

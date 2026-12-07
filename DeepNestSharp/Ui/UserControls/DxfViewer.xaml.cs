@@ -1018,6 +1018,10 @@ namespace DeepNestSharp.Ui.UserControls
       /// <summary>How many sheets are cut to this layout.</summary>
       public int Count { get; init; }
 
+      /// <summary>The name with the number of sheets, "Раскрой 1  ×13" (the Nesting step's cards; the user,
+      /// 2026-12-04, on the repeated sheets: the card did not say how many).</summary>
+      public string Caption => $"{this.Name}  ×{this.Count}";
+
       public double Width { get; init; }
 
       public double Height { get; init; }

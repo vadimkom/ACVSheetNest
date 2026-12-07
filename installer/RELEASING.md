@@ -96,7 +96,7 @@ Example timeline:
 6. **Install it and actually use it.** A beta tester exercises the app, never the installer, so
    anything that only breaks once installed (paths, permissions) gets
    its first real test here. Uninstall the previous version first if the installer refuses it.
-7. `gh release create vX.Y.Z <msi> --title "SheetNest X.Y.Z" --notes ...`, a normal release,
+7. `gh release create vX.Y.Z <msi> SheetNest-X.Y.Z-update.zip SheetNest-X.Y.Z-files.json --title "SheetNest X.Y.Z" --notes ...`, a normal release (since 1.1.116 the build script writes the pack and its file list beside the MSI; the program takes the ~6 MB pack instead of the MSI when its .NET runtime files match the list, so both must be attached; without them it falls back to the MSI),
    which becomes **Latest** automatically. `--target` needs the **full 40-character SHA**;
    GitHub rejects a short one with `422 target_commitish is invalid`.
 8. Nothing else to do: the website and the in-app updater pick it up on their own (below).

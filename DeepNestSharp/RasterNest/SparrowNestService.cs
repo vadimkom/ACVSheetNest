@@ -966,6 +966,7 @@ namespace DeepNestSharp.RasterNest
           // came within a couple of parts, which is the one more searching can actually finish.
           int packedHere = placedBySrc?.Values.Sum() ?? 0;
           int leftOver = pool.Values.Sum() - packedHere;
+          var kitHere = KitMembers(batchQty.Keys.Select(k => loadedById[k]));
           // Whatever this sheet leaves behind is about to be handed back as uncut, so search again, harder.
           // There used to be a `leftOver * 4 <= packedHere` clause here, which quietly made the retry refuse
           // the cases that need it most: a job that seats 11 of 14 has too much left over to qualify and gets
@@ -995,8 +996,12 @@ namespace DeepNestSharp.RasterNest
               onCandidate: onSheetCandidate,
               seedOffset: seedOffset + 50);
 
+            // Judged by what stays once a kit is evened out: the same three parts with all of a kit's members
+            // among them are a kit, and the first try's three without one member are an empty sheet (Bad2).
+            int retryKept = KitKept(retryBy, retryBy?.Values.Sum() ?? 0, kitHere);
+            int firstKept = KitKept(placedBySrc, packedHere, kitHere);
             if (!cancel.IsCancellationRequested && retryPl != null && retryBy != null
-                && retryBy.Values.Sum() > placedBySrc.Values.Sum())
+                && (retryKept > firstKept || (retryKept == firstKept && retryBy.Values.Sum() > packedHere)))
             {
               placements = retryPl;
               placedBySrc = retryBy;
@@ -1006,6 +1011,49 @@ namespace DeepNestSharp.RasterNest
               seamsGivenUp = retrySeamsGivenUp;
               commonEdges = retryCommonEdges;
               commonLineFallbacks = retryCommonLineFallbacks;
+            }
+          }
+
+          // A kit offered several times over is packed with the members that pack best, and a sheet without
+          // one of them keeps no kit at all (EvenOutKit takes everything off). Offered a single kit, the
+          // engine has to find room for every member. Bad2 (2026-12-07): three elbow sides on 440 × 500, two
+          // of each offered; on 2 seed ranges of 8 no try held all three and the sheet came out empty.
+          if (!lattice && !shaped && kitHere.Count > 1 && !cancel.IsCancellationRequested
+              && kitHere.Min(k => placedBySrc != null && placedBySrc.TryGetValue(k, out int n) ? n : 0) == 0
+              && kitHere.All(k => batchQty[k] > 1))
+          {
+            var oneKit = batchQty.ToDictionary(kv => kv.Key, kv => kitHere.Contains(kv.Key) ? 1 : kv.Value);
+            var (onePl, oneBy, oneW, oneH, oneSeamsSnapped, oneSeamsGivenUp, oneCommonEdges, oneCommonLineFallbacks) = PackOneSheet(
+              loaded,
+              oneKit,
+              w,
+              h,
+              margin,
+              budget,
+              SearchWorkers(effort),
+              hardTimeoutSec,
+              tries,
+              sparrowExePath,
+              cancel,
+              onDensity,
+              commonLineGap,
+              geometryTolerance,
+              effort,
+              commonLineMaxClusterParts,
+              out _,
+              onCandidate: onSheetCandidate,
+              seedOffset: seedOffset);
+            if (!cancel.IsCancellationRequested && onePl != null && oneBy != null
+                && KitKept(oneBy, oneBy.Values.Sum(), kitHere) > KitKept(placedBySrc, placedBySrc?.Values.Sum() ?? 0, kitHere))
+            {
+              placements = onePl;
+              placedBySrc = oneBy;
+              packW = oneW;
+              packH = oneH;
+              seamsSnapped = oneSeamsSnapped;
+              seamsGivenUp = oneSeamsGivenUp;
+              commonEdges = oneCommonEdges;
+              commonLineFallbacks = oneCommonLineFallbacks;
             }
           }
 
@@ -1548,6 +1596,9 @@ namespace DeepNestSharp.RasterNest
 
     /// <summary>Can the engine fit this part inside a strip of this height? What it has to fit is the GROWN
     /// outline, in whichever of the part's orientations presents the smallest height.</summary>
+    /// <summary>How much of the edge shell the strip gets back (see the strip height in PackOneSheet).</summary>
+    private const double EdgeShellGivenBack = 0.98;
+
     private static bool FitsStrip(Loaded part, double stripHeight)
     {
       double shortest = double.MaxValue;
@@ -2045,6 +2096,25 @@ namespace DeepNestSharp.RasterNest
     /// rarely the same number of each, so the extra copies of the members there are more of come off, from
     /// the last sheets first (the first sheets are the full ones the job is cut from).
     /// </summary>
+    /// <summary>The kit members among <paramref name="parts"/>; fewer than two is no kit.</summary>
+    private static List<int> KitMembers(IEnumerable<Loaded> parts)
+      => parts.Where(l => l.Fill && l.Kit).Select(l => l.Source).Distinct().ToList();
+
+    /// <summary>
+    /// How many of <paramref name="count"/> parts stay once <see cref="EvenOutKit"/> has taken off the copies
+    /// that make no whole kit: every other part, and as many of each member as the scarcest one.
+    /// </summary>
+    internal static int KitKept(IReadOnlyDictionary<int, int>? by, int count, IReadOnlyList<int> kitMembers)
+    {
+      if (by == null || kitMembers.Count < 2)
+      {
+        return count;
+      }
+
+      int Of(int k) => by.TryGetValue(k, out int n) ? n : 0;
+      return count - kitMembers.Sum(Of) + (kitMembers.Min(Of) * kitMembers.Count);
+    }
+
     private static void EvenOutKit(List<List<IPartPlacement>> sheetLayouts, Dictionary<int, Loaded> loadedById)
     {
       var kit = loadedById.Values.Where(l => l.Fill && l.Kit).Select(l => l.Source).ToList();
@@ -2408,8 +2478,15 @@ namespace DeepNestSharp.RasterNest
         // proud of the margin, which DeferUnfit already judges by the real rule and holds over.
         double usableHeight = Math.Max(1.0, sheetH - (2 * margin));
         double edgeShell = batch.Max(l => l.FitSpacing);
-        bool needsEdgeShell = batch.Any(l => !FitsStrip(l, usableHeight) && FitsStrip(l, usableHeight + edgeShell));
-        double stripHeight = needsEdgeShell ? usableHeight + edgeShell : usableHeight;
+        //
+        // A batch with no common cutting gets the shell back always (2026-12-04, the cabinet job: 1243.7 mm of
+        // parts across 1250 at 5 mm apart and 3 mm from the edges, as the shop cut it; a 1244 strip held only
+        // 1238.7 of them, so a margin of M kept M + spacing/2 off both long edges in the search).
+        bool needsEdgeShell = batch.All(l => l.Cc == CommonCuttingMode.None)
+          || batch.Any(l => !FitsStrip(l, usableHeight) && FitsStrip(l, usableHeight + edgeShell));
+        // 2 % of the shell is kept back: given back whole, the plate of FillSheetsFixture's kit (300 × 200 with
+        // uprights and feet on 600 × 400) was left off every time; at 98 % it goes on, and the cabinet still fits.
+        double stripHeight = needsEdgeShell ? usableHeight + (edgeShell * EdgeShellGivenBack) : usableHeight;
         string inputPath = Path.Combine(workDir, "job.json");
         File.WriteAllText(inputPath, BuildJaguaJson("job", stripHeight, batch, batchQty));
         string dumpDir = Environment.GetEnvironmentVariable("SHEETNEST_DUMP_JOBS");
@@ -2447,6 +2524,12 @@ namespace DeepNestSharp.RasterNest
         double PartArea(Dictionary<int, int> by) => by
           .OrderBy(kv => kv.Key)
           .Sum(kv => kv.Value * (batchArea.TryGetValue(kv.Key, out double a) ? a : 0));
+
+        // A kit of fillers keeps only whole kits (EvenOutKit), so a try is worth the parts that stay: three
+        // sides of one kind and none of another are no kit at all, and the sheet came out empty (Bad2,
+        // 2026-12-07: neon seated 2–3 parts on every seed, the race kept a try without one member, 0 / 0).
+        var kitMembers = KitMembers(batch);
+        int Kept(Dictionary<int, int> by, int count) => KitKept(by, count, kitMembers);
         int bestIndex = -1, launched = 0;
         string firstTryError = null;
         EngineFailure? firstFailure = null;
@@ -2525,7 +2608,7 @@ namespace DeepNestSharp.RasterNest
             {
               var (ex, ey) = Extent(wPl[j]);
               double sharedLength = CommonLineLength(wEdges[j], commonLineGap, geometryTolerance, capturedSources);
-              winners.Add((wPl[j], wBy[j], wSt[j].Value.Count, sharedLength, PartArea(wBy[j]), longAxisIsX ? ex : ey, wSt[j].Value.Density, wSt[j].Value.Seed, wSt[j].Value.SeamsSnapped, wSt[j].Value.SeamsGivenUp, wEdges[j], wFallbacks[j]));
+              winners.Add((wPl[j], wBy[j], Kept(wBy[j], wSt[j].Value.Count), sharedLength, PartArea(wBy[j]), longAxisIsX ? ex : ey, wSt[j].Value.Density, wSt[j].Value.Seed, wSt[j].Value.SeamsSnapped, wSt[j].Value.SeamsGivenUp, wEdges[j], wFallbacks[j]));
               lock (DiagCandidates)
               {
                 DiagCandidates.Add(FormattableString.Invariant(

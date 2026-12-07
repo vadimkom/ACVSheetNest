@@ -1,7 +1,9 @@
 namespace DeepNestSharp.Domain
 {
   using System;
+  using System.Collections.Generic;
   using System.IO;
+  using System.Linq;
   using System.Net.Http;
   using System.Threading;
   using System.Reflection;
@@ -32,8 +34,9 @@ namespace DeepNestSharp.Domain
       }
     }
 
-    /// <summary>Latest published release (version, its page, its installer or null), or null on any failure.</summary>
-    public static async Task<(Version Latest, string Url, string MsiUrl)?> CheckAsync()
+    /// <summary>Latest published release (version, its page, its installer or null, its update pack and file
+    /// list or null), or null on any failure.</summary>
+    public static async Task<(Version Latest, string Url, string MsiUrl, string PackUrl, string FilesUrl)?> CheckAsync()
     {
       try
       {
@@ -50,8 +53,9 @@ namespace DeepNestSharp.Domain
     }
 
     /// <summary>Parses the GitHub "latest release" JSON into (version, page url, installer url); null if
-    /// unusable. The installer is the release's .msi from our own releases; null when there is none.</summary>
-    public static (Version Latest, string Url, string MsiUrl)? TryParseLatest(string json)
+    /// unusable. The installer is the release's .msi from our own releases; null when there is none. The pack
+    /// (<c>-update.zip</c>) and its file list (<c>-files.json</c>) likewise, from 1.1.116 on.</summary>
+    public static (Version Latest, string Url, string MsiUrl, string PackUrl, string FilesUrl)? TryParseLatest(string json)
     {
       try
       {
@@ -73,23 +77,33 @@ namespace DeepNestSharp.Domain
           url = urlProp.GetString();
         }
 
-        string msi = null;
+        string msi = null, pack = null, files = null;
         if (doc.RootElement.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
         {
           foreach (var asset in assets.EnumerateArray())
           {
             string link = asset.TryGetProperty("browser_download_url", out var l) ? l.GetString() : null;
-            if (!string.IsNullOrEmpty(link)
-              && link.StartsWith(DownloadPrefix, StringComparison.OrdinalIgnoreCase)
-              && link.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrEmpty(link) || !link.StartsWith(DownloadPrefix, StringComparison.OrdinalIgnoreCase))
             {
-              msi = link;
-              break;
+              continue;
+            }
+
+            if (link.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
+            {
+              msi ??= link;
+            }
+            else if (link.EndsWith("-update.zip", StringComparison.OrdinalIgnoreCase))
+            {
+              pack ??= link;
+            }
+            else if (link.EndsWith("-files.json", StringComparison.OrdinalIgnoreCase))
+            {
+              files ??= link;
             }
           }
         }
 
-        return (latest, url, msi);
+        return (latest, url, msi, pack, files);
       }
       catch
       {
@@ -168,6 +182,144 @@ namespace DeepNestSharp.Domain
       };
       File.WriteAllLines(script, lines, new System.Text.UTF8Encoding(false)); // UTF-8 after chcp: a Cyrillic user folder survives
       return script;
+    }
+
+    /// <summary>
+    /// Whether the release's pack can update the program in <paramref name="installDir"/>: every file the list
+    /// does not pack (the .NET runtime) must be there as the list has it, by size and SHA-256. Returns the
+    /// files to take away (an engine no longer shipped: the menu offers every exe in <c>engines\</c>), or null
+    /// when the full installer is needed (another runtime, a file missing, a list that does not parse).
+    /// </summary>
+    public static IReadOnlyList<string> PackRemovals(string filesJson, string installDir)
+    {
+      try
+      {
+        using var doc = JsonDocument.Parse(filesJson);
+        var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int packed = 0;
+        foreach (var f in doc.RootElement.GetProperty("files").EnumerateArray())
+        {
+          string rel = f.GetProperty("path").GetString();
+          if (string.IsNullOrEmpty(rel) || rel.Contains("..", StringComparison.Ordinal) || Path.IsPathRooted(rel))
+          {
+            return null;
+          }
+
+          listed.Add(rel.Replace('\\', '/'));
+          if (f.GetProperty("pack").GetBoolean())
+          {
+            packed++;
+            continue;
+          }
+
+          var local = new FileInfo(Path.Combine(installDir, rel));
+          if (!local.Exists || local.Length != f.GetProperty("size").GetInt64() || !string.Equals(Sha256(local.FullName), f.GetProperty("sha256").GetString(), StringComparison.OrdinalIgnoreCase))
+          {
+            return null;
+          }
+        }
+
+        if (packed == 0 || !listed.Contains("SheetNest.exe"))
+        {
+          return null;
+        }
+
+        string engines = Path.Combine(installDir, "engines");
+        return Directory.Exists(engines)
+          ? Directory.GetFiles(engines, "*.exe")
+            .Select(p => "engines/" + Path.GetFileName(p))
+            .Where(rel => !listed.Contains(rel))
+            .ToList()
+          : new List<string>();
+      }
+      catch
+      {
+        return null;
+      }
+    }
+
+    /// <summary>
+    /// Downloads the release's file list and, when <see cref="PackRemovals"/> says the pack will do, the pack,
+    /// unpacked into %TEMP%\SheetNest-update\&lt;name&gt; and every file checked against the list. Null when the
+    /// full installer is needed; throws when the download or the check fails.
+    /// </summary>
+    public static async Task<(string Staging, IReadOnlyList<string> Removals)?> DownloadPackAsync(
+      string packUrl, string filesUrl, string installDir, IProgress<double> progress, CancellationToken cancel)
+    {
+      if (string.IsNullOrEmpty(filesUrl) || !filesUrl.StartsWith(DownloadPrefix, StringComparison.OrdinalIgnoreCase))
+      {
+        return null;
+      }
+
+      string filesJson;
+      using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(1) })
+      {
+        http.DefaultRequestHeaders.Add("User-Agent", "SheetNest");
+        filesJson = await http.GetStringAsync(filesUrl, cancel).ConfigureAwait(false);
+      }
+
+      var removals = await Task.Run(() => PackRemovals(filesJson, installDir), cancel).ConfigureAwait(false);
+      if (removals == null)
+      {
+        return null;
+      }
+
+      string zip = await DownloadAsync(packUrl, progress, cancel).ConfigureAwait(false);
+      string staging = Path.Combine(Path.GetDirectoryName(zip) ?? Path.GetTempPath(), Path.GetFileNameWithoutExtension(zip));
+      await Task.Run(() => Unpack(zip, staging, filesJson), cancel).ConfigureAwait(false);
+      return (staging, removals);
+    }
+
+    /// <summary>Unpacks the pack into <paramref name="staging"/> and checks it holds every packed file of the
+    /// list as listed; throws otherwise.</summary>
+    public static void Unpack(string zip, string staging, string filesJson)
+    {
+      if (Directory.Exists(staging))
+      {
+        Directory.Delete(staging, true);
+      }
+
+      System.IO.Compression.ZipFile.ExtractToDirectory(zip, staging);
+      using var doc = JsonDocument.Parse(filesJson);
+      foreach (var f in doc.RootElement.GetProperty("files").EnumerateArray().Where(f => f.GetProperty("pack").GetBoolean()))
+      {
+        string path = Path.Combine(staging, f.GetProperty("path").GetString());
+        if (!File.Exists(path) || !string.Equals(Sha256(path), f.GetProperty("sha256").GetString(), StringComparison.OrdinalIgnoreCase))
+        {
+          throw new InvalidDataException("The update pack does not match its file list: " + f.GetProperty("path").GetString());
+        }
+      }
+    }
+
+    /// <summary>
+    /// Writes the script that copies an unpacked pack over the program once this copy has closed, takes away
+    /// what the release no longer ships, and starts SheetNest again. robocopy retries a file still held.
+    /// </summary>
+    public static string WritePackScript(string staging, string installDir, IReadOnlyList<string> removals, int processId)
+    {
+      // A trailing backslash before a closing quote escapes the quote for robocopy.
+      string from = staging.TrimEnd('\\', '/');
+      string to = installDir.TrimEnd('\\', '/');
+      string script = Path.Combine(Path.GetDirectoryName(from) ?? Path.GetTempPath(), "install-update.cmd");
+      var lines = new List<string>
+      {
+        "@echo off",
+        "chcp 65001 >nul",
+        "rem Waits for SheetNest to close, copies the update over it, starts SheetNest again.",
+        ":wait",
+        $@"tasklist /fi ""PID eq {processId}"" | %SystemRoot%\System32\find.exe ""{processId}"" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)",
+        $@"%SystemRoot%\System32\robocopy.exe ""{from}"" ""{to}"" /E /IS /IT /R:20 /W:1 /NP /NFL /NDL /NJH /NJS >nul",
+      };
+      lines.AddRange(removals.Select(rel => $"del /f /q \"{Path.Combine(to, rel.Replace('/', '\\'))}\" >nul 2>&1"));
+      lines.Add($"start \"\" \"{Path.Combine(to, "SheetNest.exe")}\"");
+      File.WriteAllLines(script, lines, new System.Text.UTF8Encoding(false));
+      return script;
+    }
+
+    private static string Sha256(string path)
+    {
+      using var stream = File.OpenRead(path);
+      return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
     }
 
     /// <summary>Runs the install script with no window of its own.</summary>

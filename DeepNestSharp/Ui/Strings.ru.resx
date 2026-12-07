@@ -186,6 +186,18 @@
   <data name="Col_RunEngine" xml:space="preserve">
     <value>Движок</value>
   </data>
+  <data name="Menu_RepeatSeed" xml:space="preserve">
+    <value>Повторить с зерном {0}</value>
+  </data>
+  <data name="Menu_RepeatSeedNone" xml:space="preserve">
+    <value>Повторить нельзя: вариант не из этого сеанса или заливка остатка</value>
+  </data>
+  <data name="Msg_RepeatEngineGone" xml:space="preserve">
+    <value>Движок «{0}» больше не установлен: повторить этот вариант нельзя.</value>
+  </data>
+  <data name="Col_RunSeed" xml:space="preserve">
+    <value>Зерно</value>
+  </data>
   <data name="Col_RunOffcut" xml:space="preserve">
     <value>Остаток</value>
   </data>
@@ -1132,6 +1144,12 @@ SheetNest открывает проекты (*.dnest) и чертежи DXF и S
   </data>
   <data name="Run_Draft" xml:space="preserve">
     <value>Черновик</value>
+  </data>
+  <data name="Run_Repeats" xml:space="preserve">
+    <value>{0} · одинаковый лист ×{1}, по {2} изд.</value>
+  </data>
+  <data name="Run_RepeatsLess" xml:space="preserve">
+    <value>{0} · одинаковый лист ×{1}, по {2} изд. без детали</value>
   </data>
   <data name="Engine_Geometry" xml:space="preserve">
     <value>Геометрия</value>

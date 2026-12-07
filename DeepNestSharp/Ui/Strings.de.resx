@@ -186,6 +186,18 @@
   <data name="Col_RunEngine" xml:space="preserve">
     <value>Engine</value>
   </data>
+  <data name="Menu_RepeatSeed" xml:space="preserve">
+    <value>Mit Seed {0} wiederholen</value>
+  </data>
+  <data name="Menu_RepeatSeedNone" xml:space="preserve">
+    <value>Nicht wiederholbar: nicht aus dieser Sitzung oder Restfüllung</value>
+  </data>
+  <data name="Msg_RepeatEngineGone" xml:space="preserve">
+    <value>Die Engine „{0}“ ist nicht mehr installiert: Diese Variante kann nicht wiederholt werden.</value>
+  </data>
+  <data name="Col_RunSeed" xml:space="preserve">
+    <value>Seed</value>
+  </data>
   <data name="Col_RunOffcut" xml:space="preserve">
     <value>Reststück</value>
   </data>
@@ -1132,6 +1144,12 @@ Downloadseite öffnen?</value>
   </data>
   <data name="Run_Draft" xml:space="preserve">
     <value>Entwurf</value>
+  </data>
+  <data name="Run_Repeats" xml:space="preserve">
+    <value>{0} · gleiches Blech ×{1}, je {2} Produkte</value>
+  </data>
+  <data name="Run_RepeatsLess" xml:space="preserve">
+    <value>{0} · gleiches Blech ×{1}, je {2} Produkte ohne ein Teil</value>
   </data>
   <data name="Engine_Geometry" xml:space="preserve">
     <value>Geometrie</value>

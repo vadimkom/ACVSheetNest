@@ -599,6 +599,7 @@
               <!-- Runs ListView -->
               <ListView x:Name="runsListView"
                         MouseDoubleClick="OnRunsListDoubleClick"
+                        MouseRightButtonUp="OnRunsListRightClick"
                         SelectionChanged="OnRunsListSelectionChanged"
                         GridViewColumnHeader.Click="OnRunsHeaderClick"
                         BorderThickness="0" Background="White">
@@ -621,6 +622,7 @@
                     <GridViewColumn x:Name="colHeaderRunOffcut" Header="Остаток" Width="84" DisplayMemberBinding="{Binding OffcutText}" />
                     <GridViewColumn x:Name="colHeaderRunTime" Header="Время" Width="64" DisplayMemberBinding="{Binding TimeText}" />
                     <GridViewColumn x:Name="colHeaderRunEngine" Header="Движок" Width="100" DisplayMemberBinding="{Binding EngineText}" />
+                    <GridViewColumn x:Name="colHeaderRunSeed" Header="Зерно" Width="56" DisplayMemberBinding="{Binding SeedText}" />
                   </GridView>
                 </ListView.View>
               </ListView>
@@ -671,7 +673,7 @@
                                   MouseLeftButtonUp="OnNestLayoutCardClick" ToolTip="{ui:Tr Tip_LayoutCard}">
                             <StackPanel>
                               <Image Source="{Binding Thumbnail}" Height="62" Stretch="Uniform" />
-                              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding Caption}" FontWeight="SemiBold" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                           </Border>
                           <DataTemplate.Triggers>

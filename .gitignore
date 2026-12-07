@@ -363,6 +363,8 @@ FodyWeavers.xsd
 
 # SheetNest release artifacts (MSI, beta zip, wix pdb, self-contained publish dirs)
 SheetNest-*.msi
+SheetNest-*-update.zip
+SheetNest-*-files.json
 SheetNest-*.zip
 SheetNest-*.wixpdb
 SheetNest-*-win-x64/
