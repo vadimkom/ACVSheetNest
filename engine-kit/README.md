@@ -1,6 +1,6 @@
 # engine-kit: всё для разработки движка раскладки SheetNest
 
-Задача: [TASK.md](TASK.md). Протокол: [ENGINE_PROTOCOL.md](ENGINE_PROTOCOL.md).
+Задача: [TASK.md](TASK.md), протокол [ENGINE_PROTOCOL.md](ENGINE_PROTOCOL.md) (v1, полоса). Новая задача: [TASK-V2.md](TASK-V2.md), протокол [ENGINE_PROTOCOL_V2.md](ENGINE_PROTOCOL_V2.md) (v2, лист).
 
 Работа ведётся в своей ветке `agent/<имя>` репозитория ssh://git@g.vkom.top/vadim/sheetnest-engine.git: где работать, как представиться и что сдать — в конце
 TASK.md.
@@ -17,6 +17,10 @@ TASK.md.
 | `reference/sparrow/`, `reference/rnest/` | их ответы, картинки и `summary.csv` при 300 итерациях |
 | `tools/check.mjs` | проверка ответа и SVG-картинка. Нужен только Node.js 18+ |
 | `run-all.ps1` | прогон движка по всем заданиям, проверка, таблица и сравнение с эталоном |
+| `jobs-v2/*.json` | задания протокола v2, снятые из тестов SheetNest (`SHEETNEST_DUMP_JOBS_V2`), см. [jobs-v2/README.md](jobs-v2/README.md) |
+| `reference-v2/*.json` | что SheetNest делает с этими листами сейчас (Sparrow и обходы программы), в виде ответа v2 |
+| `tools/check2.mjs` | проверка и оценка ответа v2, сравнение `--vs`, SVG-картинка |
+| `run-all2.ps1` | прогон движка v2 по `jobs-v2/`, проверка и сравнение с `reference-v2/` |
 
 ## Запуск одного задания руками
 

@@ -753,6 +753,7 @@ namespace DeepNestSharp.RasterNest
       string firstPackError = null;
       var sheetSizes = new List<(int W, int H)>();
       var sheetShapes = new List<INfp>();
+      var jobV2BySheet = new Dictionary<int, JobV2Dump>();
 
       // A sheet that gets used places at least one part, so the job cannot ask for more sheets than it has
       // parts. The old flat slot list carried a MaxSheets = 1000 truncation; the bound is now the work
@@ -769,6 +770,7 @@ namespace DeepNestSharp.RasterNest
         // single size in the job this is one pack, exactly as before. The losers' work is thrown away,
         // which is the price of choosing on the real answer instead of guessing from areas.
         StockSize bestSize = null;
+        var jobV2BySize = new Dictionary<StockSize, JobV2Dump>();
         List<IPartPlacement> bestPlacements = null;
         Dictionary<int, int> bestPlacedBySrc = null;
         int bestW = 0;
@@ -796,6 +798,11 @@ namespace DeepNestSharp.RasterNest
 
           int w = size.W;
           int h = size.H;
+          if (DumpJobV2(loaded, pool, size, margin) is JobV2Dump dumped) // diagnostics only: see EngineJobV2.cs
+          {
+            jobV2BySize[size] = dumped;
+          }
+
           var batchQty = SelectBatch(pool, loadedById, sizes, w, h, margin);
 
           // Search budget, in ITERATIONS rather than seconds (see RunSparrowOnce), chosen by the operator's
@@ -1225,6 +1232,11 @@ namespace DeepNestSharp.RasterNest
         }
 
         sheetLayouts.Add(bestPlacements);
+        if (jobV2BySize.TryGetValue(bestSize, out var jobV2))
+        {
+          jobV2BySheet[sheetLayouts.Count - 1] = jobV2; // diagnostics only: see EngineJobV2.cs
+        }
+
         sheetCommonEdges.Add(bestCommonEdges ?? new List<CommonEdgeIntent>());
         sheetSizes.Add((bestW, bestH));
         sheetShapes.Add(bestSize.Shape);
@@ -1311,6 +1323,7 @@ namespace DeepNestSharp.RasterNest
         }
       }
 
+      WriteSheetsAsV2Answers(jobV2BySheet, sheetLayouts, loadedById); // diagnostics only: see EngineJobV2.cs
       var collection = new SheetPlacementCollection();
       int id = 0;
       for (int i = 0; i < sheetLayouts.Count; i++)
