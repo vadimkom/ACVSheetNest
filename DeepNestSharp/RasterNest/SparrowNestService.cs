@@ -755,6 +755,10 @@ namespace DeepNestSharp.RasterNest
       var sheetShapes = new List<INfp>();
       var jobV2BySheet = new Dictionary<int, JobV2Dump>();
 
+      // An engine that speaks protocol 2 is handed each sheet whole (EngineV2.cs); the others, and a sheet v2
+      // cannot describe, go the v1 way below, unchanged.
+      bool engineV2 = SpeaksV2(sparrowExePath);
+
       // A sheet that gets used places at least one part, so the job cannot ask for more sheets than it has
       // parts. The old flat slot list carried a MaxSheets = 1000 truncation; the bound is now the work
       // itself, which is why an unlimited size cannot run away.
@@ -780,6 +784,7 @@ namespace DeepNestSharp.RasterNest
         int bestSeamsGivenUp = 0;
         List<CommonEdgeIntent> bestCommonEdges = null;
         IReadOnlyList<CommonLineFallbackNotice> bestCommonLineFallbacks = Array.Empty<CommonLineFallbackNotice>();
+        bool bestIsV2 = false;
 
         // Priority outranks utilization (see isBetter below), so once a size has packed, a size of lower
         // priority can never win and packing it would only burn a full engine run. OrderBy is stable:
@@ -801,6 +806,50 @@ namespace DeepNestSharp.RasterNest
           if (DumpJobV2(loaded, pool, size, margin) is JobV2Dump dumped) // diagnostics only: see EngineJobV2.cs
           {
             jobV2BySize[size] = dumped;
+          }
+
+          if (engineV2)
+          {
+            var v2 = NestSheetV2(sparrowExePath, loaded, pool, loadedById, size, margin, effort, seedOffset, cancel, out string v2Error);
+            if (cancel.IsCancellationRequested)
+            {
+              error = "Cancelled.";
+              return null;
+            }
+
+            if (v2 != null)
+            {
+              if (v2.Placements.Count == 0)
+              {
+                continue; // nothing fits this size
+              }
+
+              // Sizes are weighed as on v1: priority first, then how full the sheet is.
+              double v2Area = Math.Max(1e-9, size.Shape != null ? ShapeArea(size.Shape) : (double)w * h);
+              double v2Util = v2.PlacedBySrc.Sum(kv => kv.Value * Math.Abs(loadedById[kv.Key].Nfp.Area)) / v2Area;
+              if (bestSize == null || size.Priority < bestSize.Priority || (size.Priority == bestSize.Priority && v2Util > bestUtilization))
+              {
+                bestUtilization = v2Util;
+                bestSize = size;
+                bestPlacements = v2.Placements;
+                bestPlacedBySrc = v2.PlacedBySrc;
+                bestW = w;
+                bestH = h;
+                bestSeamsSnapped = 0;
+                bestSeamsGivenUp = 0;
+                bestCommonEdges = new List<CommonEdgeIntent>();
+                bestCommonLineFallbacks = Array.Empty<CommonLineFallbackNotice>();
+                bestIsV2 = true;
+                if (candidateCallback != null && PreviewV2(sheetLayouts, sheetSizes, sheetShapes, v2.Placements, w, h, size.Shape, pool, loadedById, v2.PlacedBySrc) is INestResult preview)
+                {
+                  candidateCallback(preview);
+                }
+              }
+
+              continue;
+            }
+
+            firstPackError ??= v2Error; // no usable answer: this size goes the v1 way
           }
 
           var batchQty = SelectBatch(pool, loadedById, sizes, w, h, margin);
@@ -1104,6 +1153,7 @@ namespace DeepNestSharp.RasterNest
             bestSeamsGivenUp = seamsGivenUp;
             bestCommonEdges = commonEdges;
             bestCommonLineFallbacks = commonLineFallbacks;
+            bestIsV2 = false;
           }
         }
 
@@ -1120,7 +1170,14 @@ namespace DeepNestSharp.RasterNest
         // decided by the order along the strip, not by what fits. Offer the waiting ones one at a time.
         // A shaped sheet was packed from the whole pool, fillers included, and the passes below only know
         // rectangles.
-        bool shapedSheet = bestSize.Shape != null;
+        // A v2 sheet was chosen by the engine from the whole pool, priorities, kits and fillers included: the
+        // passes that make up for a strip are not run on it (EngineV2.cs). It is still judged below.
+        bool shapedSheet = bestSize.Shape != null || bestIsV2;
+        bool shapedMetal = bestSize.Shape != null;
+        if (bestIsV2)
+        {
+          Interlocked.Increment(ref DiagV2Sheets);
+        }
 
         // The engine is priority-blind: a part of a better priority can land outside the sheet while worse ones
         // are on it. Give it the room of the worse ones first.
@@ -1183,7 +1240,7 @@ namespace DeepNestSharp.RasterNest
         // that the app would paint red. See DeferUnfit for why this is not the same as trusting the pack.
         // A sheet of one filler laid in rows is clear by construction, and judging a few thousand washers
         // pair by pair took 25 s on a 2000 x 1000 sheet.
-        bool rowsOnly = bestPlacedBySrc.Count == 1 && loadedById[bestPlacedBySrc.Keys.First()].Fill;
+        bool rowsOnly = !bestIsV2 && bestPlacedBySrc.Count == 1 && loadedById[bestPlacedBySrc.Keys.First()].Fill;
         int deferred = rowsOnly ? 0 : DeferUnfit(
           bestPlacements,
           bestPlacedBySrc,
@@ -1194,7 +1251,7 @@ namespace DeepNestSharp.RasterNest
           margin,
           commonLineGap,
           geometryTolerance);
-        if (shapedSheet)
+        if (shapedMetal)
         {
           int offMetal = DropOutsideShape(bestPlacements, bestPlacedBySrc, bestSize.Shape, margin);
           DiagShapeDropped += offMetal;
@@ -1209,6 +1266,10 @@ namespace DeepNestSharp.RasterNest
         if (deferred > 0)
         {
           DiagDeferred += deferred;
+          if (bestIsV2)
+          {
+            Interlocked.Add(ref DiagV2Deferred, deferred);
+          }
         }
 
         // The counted parts are on and judged fit: what room they left goes to the parts that fill the
