@@ -3,7 +3,7 @@
 # Остальные движки идут ниже черты. Строки с # пропускаются.
 v2-codex-sol62
 v2-opus55-rust
-v2-astra62-beta
+v2-astra62
 v2-neon-rust
 v2-sonnet55-rust
 v2-neonhyrust
