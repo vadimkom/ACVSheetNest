@@ -1,12 +1,12 @@
 # Порядок движков в меню кнопки «Раскладка»: по одному имени в строке, лучший первым.
 # Имя: файл движка из этой папки без .exe, или Sparrow, или RNest. Регистр не важен.
 # Остальные движки идут ниже черты. Строки с # пропускаются.
-codex-sol62
-opus55v2-rust
-astra62-beta
-neon-rust
-sonnet55-rust
-neonhyrust
+v2-codex-sol62
+v2-opus55-rust
+v2-astra62-beta
+v2-neon-rust
+v2-sonnet55-rust
+v2-neonhyrust
 opus55-rust
 astra62
 Sparrow
