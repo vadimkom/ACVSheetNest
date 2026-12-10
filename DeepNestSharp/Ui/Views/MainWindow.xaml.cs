@@ -3106,10 +3106,18 @@ namespace DeepNestSharp.Ui.Views
       }
 
       this.nestRunLabel = string.Empty;
-      if (runs > 1 && this.nestRuns.FirstOrDefault(r => r.RunNumber >= firstRow && r.Result != null) is { } best
+      if (runs > 1)
+      {
+        this.ShowSeriesBest(firstRow, fill);
+      }
+    }
+
+    /// <summary>The list is best first: the series' best (rows from <paramref name="firstRow"/> on) becomes the nest on screen, as a click on its row would.</summary>
+    private void ShowSeriesBest(int firstRow, bool fill)
+    {
+      if (this.nestRuns.FirstOrDefault(r => r.RunNumber >= firstRow && r.Result != null) is { } best
         && (ViewModel.ActiveDocument as NestProjectViewModel)?.ProjectInfo is { } project)
       {
-        // The list is best first: the series' best becomes the nest on screen, as a click on its row would.
         this.ShowNestResult(project, best.Result, fill);
         this.runsListView.SelectedItem = best;
         this.runsListView.ScrollIntoView(best);
@@ -3138,6 +3146,7 @@ namespace DeepNestSharp.Ui.Views
       // Set by "fill an offcut" for this one run: fill the stock with the parts instead of nesting a count.
       double? fillMinShare = this.pendingFillMinShare;
       this.pendingFillMinShare = null;
+      this.nestStopsSeries = false;
 
       // The button pressed says what kind of nest this is: a draft for a quote, or the layout to cut. Both
       // are read from the operator's profile file now, so an edit to it counts from this press on.
@@ -3172,6 +3181,7 @@ namespace DeepNestSharp.Ui.Views
       if (project == null || project.DetailLoadInfos.Count == 0)
       {
         ViewModel.MessageService.DisplayMessageBox(Localization.Get("Msg_AddPartsFirst"), Localization.Get("Title_Nest"), DeepNestLib.MessageBoxIcon.Information);
+        this.nestStopsSeries = true;
         return false;
       }
 
@@ -3193,6 +3203,7 @@ namespace DeepNestSharp.Ui.Views
       if (sheetStock.Count == 0)
       {
         ViewModel.MessageService.DisplayMessageBox(Localization.Get("Msg_AddSheetsFirst"), Localization.Get("Title_Nest"), DeepNestLib.MessageBoxIcon.Information);
+        this.nestStopsSeries = true;
         return false;
       }
 
@@ -3219,6 +3230,7 @@ namespace DeepNestSharp.Ui.Views
               Localization.Format("Msg_SheetShapeUnreadable", System.IO.Path.GetFileName(row.ShapePath), ex.GetBaseException().Message),
               Localization.Get("Title_Nest"),
               DeepNestLib.MessageBoxIcon.Warning);
+            this.nestStopsSeries = true;
             return false;
           }
         }
@@ -3248,6 +3260,8 @@ namespace DeepNestSharp.Ui.Views
       // Both buttons rest while a nest runs: either would only start a second one.
       this.btnStartNest.IsEnabled = false;
       this.btnNestMode.IsEnabled = false;
+      this.btnNestAll.IsEnabled = false;
+      this.btnNestAllV2.IsEnabled = false;
 
       nestCts = new System.Threading.CancellationTokenSource();
       this.cancelNestButton.Content = Localization.Get("Btn_StopNest");
@@ -3512,6 +3526,7 @@ namespace DeepNestSharp.Ui.Views
         // workers' OperationCanceledExceptions into an AggregateException (user-reported crash
         // dialog on Cancel during the tail sweep).
         this.nestPhaseText.Text = Localization.Get("Nest_Cancelled");
+        this.nestStopsSeries = true;
         if (this.nestRuns.Count > 0 && this.runsListView.SelectedItem == null)
         {
           this.runsListView.SelectedItem = this.nestRuns[0];
@@ -3523,6 +3538,7 @@ namespace DeepNestSharp.Ui.Views
         // this async void handler would otherwise crash the process (real-world user report).
         // Log it, offer the consent-based GitHub report, and stay alive.
         CrashReporter.Show(ex, "nest", this);
+        this.nestStopsSeries = true;
       }
       finally
       {
@@ -3579,6 +3595,8 @@ namespace DeepNestSharp.Ui.Views
         nestCts = null;
         this.btnStartNest.IsEnabled = true;
         this.btnNestMode.IsEnabled = true;
+        this.btnNestAll.IsEnabled = true;
+        this.btnNestAllV2.IsEnabled = true;
       }
 
       return nestSucceeded && !engineFailed;

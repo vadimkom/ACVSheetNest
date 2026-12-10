@@ -2111,6 +2111,24 @@ guardado {1}</value>
   <data name="Rep_PictureN" xml:space="preserve">
     <value>Imagen {0} de {1}</value>
   </data>
+  <data name="Btn_NestAll" xml:space="preserve">
+    <value>▶ Todos los motores</value>
+  </data>
+  <data name="Btn_NestAllV2" xml:space="preserve">
+    <value>▶ Todos v2</value>
+  </data>
+  <data name="Tip_NestAll" xml:space="preserve">
+    <value>Ejecuta uno tras otro todos los motores del menú, cada uno tantas veces como indica el campo ×. Cada ejecución es una fila; al final se muestra la mejor. Detener corta toda la serie.</value>
+  </data>
+  <data name="Tip_NestAllV2" xml:space="preserve">
+    <value>Ejecuta uno tras otro todos los motores con protocolo v2, cada uno tantas veces como indica el campo ×. Cada ejecución es una fila; al final se muestra la mejor.</value>
+  </data>
+  <data name="Nest_EngineOf" xml:space="preserve">
+    <value>{0}: ejecución {1} de {2}</value>
+  </data>
+  <data name="Msg_NoV2Engines" xml:space="preserve">
+    <value>No hay ningún motor con protocolo v2 instalado.</value>
+  </data>
   <data name="Nest_RunOf" xml:space="preserve">
     <value>Ejecución {0} de {1}</value>
   </data>

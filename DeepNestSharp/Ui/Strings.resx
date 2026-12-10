@@ -2111,6 +2111,24 @@ Open the folder?</value>
   <data name="Rep_PictureN" xml:space="preserve">
     <value>Picture {0} of {1}</value>
   </data>
+  <data name="Btn_NestAll" xml:space="preserve">
+    <value>▶ All engines</value>
+  </data>
+  <data name="Btn_NestAllV2" xml:space="preserve">
+    <value>▶ All v2</value>
+  </data>
+  <data name="Tip_NestAll" xml:space="preserve">
+    <value>Runs every engine of the Nest menu in turn, each as many times as the × field says. Every run is a row; the best is shown at the end. Stop ends the series.</value>
+  </data>
+  <data name="Tip_NestAllV2" xml:space="preserve">
+    <value>Runs every engine that speaks protocol v2 in turn, each as many times as the × field says. Every run is a row; the best is shown at the end.</value>
+  </data>
+  <data name="Nest_EngineOf" xml:space="preserve">
+    <value>{0}: run {1} of {2}</value>
+  </data>
+  <data name="Msg_NoV2Engines" xml:space="preserve">
+    <value>No engine that speaks protocol v2 is installed.</value>
+  </data>
   <data name="Nest_RunOf" xml:space="preserve">
     <value>Run {0} of {1}</value>
   </data>

@@ -810,7 +810,9 @@ namespace DeepNestSharp.RasterNest
 
           if (engineV2)
           {
-            var v2 = NestSheetV2(sparrowExePath, loaded, pool, loadedById, size, margin, effort, seedOffset, cancel, out string v2Error);
+            // Look at the last sheet only when it will be this size again (the one size in stock, more than one left).
+            bool lookahead = sizes.Count(s => s.HasStock) == 1 && (size.Unlimited || size.Remaining >= 2);
+            var v2 = NestSheetV2(sparrowExePath, loaded, pool, loadedById, size, margin, effort, seedOffset, cancel, out string v2Error, lookahead);
             if (cancel.IsCancellationRequested)
             {
               error = "Cancelled.";

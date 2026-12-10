@@ -2111,6 +2111,24 @@ Abrir a pasta?</value>
   <data name="Rep_PictureN" xml:space="preserve">
     <value>Imagem {0} de {1}</value>
   </data>
+  <data name="Btn_NestAll" xml:space="preserve">
+    <value>▶ Todos os motores</value>
+  </data>
+  <data name="Btn_NestAllV2" xml:space="preserve">
+    <value>▶ Todos v2</value>
+  </data>
+  <data name="Tip_NestAll" xml:space="preserve">
+    <value>Executa um após o outro todos os motores do menu, cada um tantas vezes quanto o campo ×. Cada execução é uma linha; no fim é mostrada a melhor. Parar interrompe toda a série.</value>
+  </data>
+  <data name="Tip_NestAllV2" xml:space="preserve">
+    <value>Executa um após o outro todos os motores do protocolo v2, cada um tantas vezes quanto o campo ×. Cada execução é uma linha; no fim é mostrada a melhor.</value>
+  </data>
+  <data name="Nest_EngineOf" xml:space="preserve">
+    <value>{0}: execução {1} de {2}</value>
+  </data>
+  <data name="Msg_NoV2Engines" xml:space="preserve">
+    <value>Nenhum motor com protocolo v2 instalado.</value>
+  </data>
   <data name="Nest_RunOf" xml:space="preserve">
     <value>Execução {0} de {1}</value>
   </data>

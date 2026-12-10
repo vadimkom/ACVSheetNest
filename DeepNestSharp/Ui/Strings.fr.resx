@@ -2111,6 +2111,24 @@ Ouvrir le dossier ?</value>
   <data name="Rep_PictureN" xml:space="preserve">
     <value>Image {0} sur {1}</value>
   </data>
+  <data name="Btn_NestAll" xml:space="preserve">
+    <value>▶ Tous les moteurs</value>
+  </data>
+  <data name="Btn_NestAllV2" xml:space="preserve">
+    <value>▶ Tous v2</value>
+  </data>
+  <data name="Tip_NestAll" xml:space="preserve">
+    <value>Lance tour à tour tous les moteurs du menu, chacun autant de fois que le champ ×. Chaque calcul est une ligne ; le meilleur est affiché à la fin. Arrêter interrompt toute la série.</value>
+  </data>
+  <data name="Tip_NestAllV2" xml:space="preserve">
+    <value>Lance tour à tour tous les moteurs du protocole v2, chacun autant de fois que le champ ×. Chaque calcul est une ligne ; le meilleur est affiché à la fin.</value>
+  </data>
+  <data name="Nest_EngineOf" xml:space="preserve">
+    <value>{0} : calcul {1} sur {2}</value>
+  </data>
+  <data name="Msg_NoV2Engines" xml:space="preserve">
+    <value>Aucun moteur du protocole v2 n’est installé.</value>
+  </data>
   <data name="Nest_RunOf" xml:space="preserve">
     <value>Calcul {0} sur {1}</value>
   </data>

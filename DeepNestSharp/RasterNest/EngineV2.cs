@@ -193,7 +193,8 @@ namespace DeepNestSharp.RasterNest
       NestEffort effort,
       int seedOffset,
       CancellationToken cancel,
-      out string? error)
+      out string? error,
+      bool lookahead = false)
     {
       error = null;
       string? job = BuildJobV2(loaded, pool, size.W, size.H, size.Shape, margin);
@@ -254,6 +255,11 @@ namespace DeepNestSharp.RasterNest
           }
         }
 
+        if (best != null && lookahead && !owed.Any(l => l.Fill))
+        {
+          best = LookAheadV2(exe, workDir, loaded, pool, loadedById, size, margin, effort, answers, best, cancel);
+        }
+
         error = best == null ? firstError ?? "The v2 engine gave no answer." : null;
         return best;
       }
@@ -268,6 +274,134 @@ namespace DeepNestSharp.RasterNest
           // a file still held by a killed engine: the temp folder keeps it
         }
       }
+    }
+
+    /// <summary>Tries of the sheet before the last whose rest is laid to see which leaves the longest offcut.</summary>
+    private const int LookAheadCandidates = 4;
+
+    /// <summary>Sheets whose try was changed by looking at the last sheet; for the tests.</summary>
+    internal static int DiagV2LookAhead;
+
+    /// <summary>
+    /// The sheet before the last (2026-12-10, the user's jobFull: Sparrow, 1250 × 2368 left, beat every v2
+    /// engine): section 5 takes the try with the most metal on this sheet, and the v2 engines packed the first
+    /// sheet denser than Sparrow (opus 2.63 m², Sparrow 2.58) but left a 342 × 460 or a 708 × 539 part for the
+    /// second, Sparrow only thin strips (130 mm). When what a try leaves fits on one more sheet, the job ends
+    /// there, and the operator ranks the job by the offcut of that last sheet. So the best tries with different
+    /// leftovers (up to <see cref="LookAheadCandidates"/>, the same min met) each have their rest laid once, by
+    /// the same engine, effort and seed, on a sheet of the same size; the try whose rest all goes on and is
+    /// shortest wins (ties to the better score). When no rest fits on one sheet, or every try takes all, the
+    /// best by section 5 stays. The next sheet is then nested as any other, so it can only come out as short
+    /// or shorter than seen here.
+    /// </summary>
+    private static V2Sheet LookAheadV2(
+      string exe,
+      string workDir,
+      List<Loaded> loaded,
+      Dictionary<int, int> pool,
+      Dictionary<int, Loaded> loadedById,
+      StockSize size,
+      double margin,
+      NestEffort effort,
+      V2Sheet?[] answers,
+      V2Sheet best,
+      CancellationToken cancel)
+    {
+      Dictionary<int, int> Rest(V2Sheet a) => pool
+        .Select(kv => (kv.Key, Left: kv.Value - (a.PlacedBySrc.TryGetValue(kv.Key, out int n) ? n : 0)))
+        .Where(kv => kv.Left > 0)
+        .ToDictionary(kv => kv.Key, kv => kv.Left);
+
+      if (Rest(best).Count == 0)
+      {
+        return best; // this sheet is the last one
+      }
+
+      var sheetArea = size.Shape != null ? ShapeArea(size.Shape) : (double)size.W * size.H;
+      var ranked = answers
+        .Where(a => a != null && a.Score.MinOk == best.Score.MinOk)
+        .Select(a => a!)
+        .OrderByDescending(a => a, Comparer<V2Sheet>.Create((x, y) => x.Score.CompareTo(y.Score)))
+        .ThenBy(a => a.Seed)
+        .ToList();
+      var candidates = new List<(V2Sheet Try, Dictionary<int, int> Left)>();
+      var seen = new HashSet<string>(StringComparer.Ordinal);
+      foreach (var a in ranked)
+      {
+        var rest = Rest(a);
+        string key = string.Join(",", rest.OrderBy(kv => kv.Key).Select(kv => kv.Key.ToString(CultureInfo.InvariantCulture) + ":" + kv.Value.ToString(CultureInfo.InvariantCulture)));
+        double restArea = rest.Sum(kv => kv.Value * NetArea(loadedById[kv.Key]));
+        if (restArea > sheetArea || !seen.Add(key))
+        {
+          continue; // cannot all go on one sheet, or the same rest as a better try
+        }
+
+        candidates.Add((a, rest));
+        if (candidates.Count == LookAheadCandidates)
+        {
+          break;
+        }
+      }
+
+      if (candidates.Count == 0 || (candidates.Count == 1 && ReferenceEquals(candidates[0].Try, best)))
+      {
+        return best; // nothing to weigh against
+      }
+
+      var lengths = new double?[candidates.Count];
+      var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(candidates.Count, Concurrency(effort))), CancellationToken = cancel };
+      try
+      {
+        Parallel.For(0, candidates.Count, options, i =>
+        {
+          var (a, rest) = candidates[i];
+          string? job = BuildJobV2(loaded, rest, size.W, size.H, size.Shape, margin);
+          if (job == null)
+          {
+            return;
+          }
+
+          string tag = "ahead" + i.ToString(CultureInfo.InvariantCulture);
+          string jobPath = Path.Combine(workDir, tag + "-job.json");
+          string outPath = Path.Combine(workDir, tag + "-result.json");
+          File.WriteAllText(jobPath, job);
+          string? json = RunV2Once(exe, workDir, jobPath, outPath, a.Seed, V2Effort(effort), cancel, out _);
+          if (json == null || ReadAnswerV2(json, Owed(loaded, rest), rest, loadedById, out _) is not { } next)
+          {
+            return;
+          }
+
+          if (next.PlacedBySrc.Values.Sum() == rest.Values.Sum())
+          {
+            lengths[i] = ScoreV2(next.Placements, loadedById).UsedLength;
+          }
+        });
+      }
+      catch (OperationCanceledException)
+      {
+        return best;
+      }
+
+      int pick = -1;
+      for (int i = 0; i < candidates.Count; i++)
+      {
+        if (lengths[i] is double len && (pick < 0 || len < lengths[pick]!.Value - 1.0))
+        {
+          pick = i; // shorter by more than a millimetre; otherwise the better score, listed first, stays
+        }
+      }
+
+      if (pick < 0)
+      {
+        return best;
+      }
+
+      if (!ReferenceEquals(candidates[pick].Try, best))
+      {
+        Interlocked.Increment(ref DiagV2LookAhead);
+      }
+
+      return candidates[pick].Try;
     }
 
     /// <summary>Reads a v2 answer into placements of the job's parts. Null when it is not a v2 answer at all.</summary>

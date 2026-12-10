@@ -2111,6 +2111,24 @@ SheetNest отваря проекти (*.dnest) и чертежи DXF и SC2000 
   <data name="Rep_PictureN" xml:space="preserve">
     <value>Картинка {0} от {1}</value>
   </data>
+  <data name="Btn_NestAll" xml:space="preserve">
+    <value>▶ Всички алгоритми</value>
+  </data>
+  <data name="Btn_NestAllV2" xml:space="preserve">
+    <value>▶ Всички v2</value>
+  </data>
+  <data name="Tip_NestAll" xml:space="preserve">
+    <value>Пуска поред всички алгоритми от менюто, всеки толкова пъти, колкото пише в полето ×. Всяко пускане е ред в списъка, накрая се показва най-доброто. „Спри“ прекъсва цялата серия.</value>
+  </data>
+  <data name="Tip_NestAllV2" xml:space="preserve">
+    <value>Пуска поред всички алгоритми с протокол v2, всеки толкова пъти, колкото пише в полето ×. Всяко пускане е ред в списъка, накрая се показва най-доброто.</value>
+  </data>
+  <data name="Nest_EngineOf" xml:space="preserve">
+    <value>{0}: пускане {1} от {2}</value>
+  </data>
+  <data name="Msg_NoV2Engines" xml:space="preserve">
+    <value>Няма инсталиран алгоритъм с протокол v2.</value>
+  </data>
   <data name="Nest_RunOf" xml:space="preserve">
     <value>Пускане {0} от {1}</value>
   </data>

@@ -2111,6 +2111,24 @@ Ordner öffnen?</value>
   <data name="Rep_PictureN" xml:space="preserve">
     <value>Bild {0} von {1}</value>
   </data>
+  <data name="Btn_NestAll" xml:space="preserve">
+    <value>▶ Alle Engines</value>
+  </data>
+  <data name="Btn_NestAllV2" xml:space="preserve">
+    <value>▶ Alle v2</value>
+  </data>
+  <data name="Tip_NestAll" xml:space="preserve">
+    <value>Startet nacheinander alle Engines des Menüs, jede so oft wie im Feld ×. Jeder Lauf ist eine Zeile; am Ende wird der beste gezeigt. Stopp beendet die ganze Serie.</value>
+  </data>
+  <data name="Tip_NestAllV2" xml:space="preserve">
+    <value>Startet nacheinander alle Engines mit Protokoll v2, jede so oft wie im Feld ×. Jeder Lauf ist eine Zeile; am Ende wird der beste gezeigt.</value>
+  </data>
+  <data name="Nest_EngineOf" xml:space="preserve">
+    <value>{0}: Lauf {1} von {2}</value>
+  </data>
+  <data name="Msg_NoV2Engines" xml:space="preserve">
+    <value>Keine Engine mit Protokoll v2 installiert.</value>
+  </data>
   <data name="Nest_RunOf" xml:space="preserve">
     <value>Lauf {0} von {1}</value>
   </data>

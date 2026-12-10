@@ -563,6 +563,11 @@
               <TextBlock x:Name="nestRepeatsLabel" Text="×" VerticalAlignment="Center" FontWeight="Bold" Margin="4,0,2,0" ToolTip="{ui:Tr Tip_NestRepeats}" />
               <xctk:IntegerUpDown x:Name="nestRepeatsUpDown" Minimum="1" Maximum="20" Value="1" Width="64" VerticalAlignment="Center"
                                   Margin="0,0,4,0" ToolTip="{ui:Tr Tip_NestRepeats}" ValueChanged="OnNestRepeatsChanged" />
+              <!-- Every engine of the menu in turn, or every engine that speaks protocol 2 (MainWindow.AllEngines.cs). -->
+              <Button x:Name="btnNestAll" Style="{DynamicResource ModernButton}" Content="{ui:Tr Btn_NestAll}" Click="OnNestAll"
+                      Padding="8,4" Margin="4,0,2,0" ToolTip="{ui:Tr Tip_NestAll}" />
+              <Button x:Name="btnNestAllV2" Style="{DynamicResource ModernButton}" Content="{ui:Tr Btn_NestAllV2}" Click="OnNestAllV2"
+                      Padding="8,4" Margin="2,0,4,0" ToolTip="{ui:Tr Tip_NestAllV2}" />
               <Button x:Name="cancelNestButton" Style="{DynamicResource DangerButton}" Margin="4,0" Content="■  Остановить"
                       Click="OnCancelNest" Visibility="Collapsed" ToolTip="{ui:Tr Tip_CancelNest}" />
               <Rectangle Style="{DynamicResource ToolbarSeparator}" Margin="8,2" />

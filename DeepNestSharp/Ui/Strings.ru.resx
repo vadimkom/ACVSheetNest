@@ -2111,6 +2111,24 @@ SheetNest открывает проекты (*.dnest) и чертежи DXF и S
   <data name="Rep_PictureN" xml:space="preserve">
     <value>Рисунок {0} из {1}</value>
   </data>
+  <data name="Btn_NestAll" xml:space="preserve">
+    <value>▶ Все движки</value>
+  </data>
+  <data name="Btn_NestAllV2" xml:space="preserve">
+    <value>▶ Все v2</value>
+  </data>
+  <data name="Tip_NestAll" xml:space="preserve">
+    <value>Запускает по очереди все движки из меню «Раскладка», каждый столько раз, сколько стоит в поле ×. Каждый прогон — строка списка, в конце показывается лучший. «Остановить» прерывает всю серию.</value>
+  </data>
+  <data name="Tip_NestAllV2" xml:space="preserve">
+    <value>Запускает по очереди все движки протокола v2, каждый столько раз, сколько стоит в поле ×. Каждый прогон — строка списка, в конце показывается лучший.</value>
+  </data>
+  <data name="Nest_EngineOf" xml:space="preserve">
+    <value>{0}: запуск {1} из {2}</value>
+  </data>
+  <data name="Msg_NoV2Engines" xml:space="preserve">
+    <value>Нет ни одного движка с протоколом v2.</value>
+  </data>
   <data name="Nest_RunOf" xml:space="preserve">
     <value>Запуск {0} из {1}</value>
   </data>
