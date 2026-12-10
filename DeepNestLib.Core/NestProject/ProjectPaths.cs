@@ -108,7 +108,7 @@ namespace DeepNestLib.NestProject
     /// Two different files of the same name are kept apart as "name (2).dxf". Returns how many files were copied
     /// and the paths that could not be read, which keep their old path.
     /// </summary>
-    public static (int Copied, IReadOnlyList<string> Missing) Pack(ProjectInfo project, string filesFolder)
+    public static (int Copied, IReadOnlyList<string> Missing) Pack(ProjectInfo project, string filesFolder, IList<string> nests = null)
     {
       if (project == null)
       {
@@ -219,7 +219,32 @@ namespace DeepNestLib.NestProject
         }
       }
 
+      // More nests of the same job (the runs a .dnestz keeps beside the one on screen) name the same drawings.
+      for (int i = 0; nests != null && copies.Count > 0 && i < nests.Count; i++)
+      {
+        nests[i] = RewriteNest(nests[i], copies);
+      }
+
       return (taken.Count, missing);
+    }
+
+    /// <summary>A nest as JSON with every string equal to a key of <paramref name="moved"/> replaced; unreadable JSON comes back as it was.</summary>
+    public static string RewriteNest(string json, IReadOnlyDictionary<string, string> moved)
+    {
+      if (string.IsNullOrWhiteSpace(json) || moved == null || moved.Count == 0)
+      {
+        return json;
+      }
+
+      try
+      {
+        var nest = JsonNode.Parse(json);
+        return Rewrite(nest, moved) ? nest.ToJsonString() : json;
+      }
+      catch (System.Text.Json.JsonException)
+      {
+        return json;
+      }
     }
 
     private static bool Exists(string path)

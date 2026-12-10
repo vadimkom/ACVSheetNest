@@ -2017,8 +2017,8 @@ SheetNest abre proyectos (*.dnest) y dibujos DXF y SC2000 (*.dxf, *.chf).</value
   </data>
   <data name="Msg_SavedWithDrawings" xml:space="preserve">
     <value>Guardado: {0}.
-{1} dibujos copiados en {2}.
-Lleve el proyecto junto con esa carpeta.</value>
+Dentro: {1} dibujos, {2} ejecuciones.
+Un solo archivo: ábralo tal cual en otro PC.</value>
   </data>
   <data name="Msg_Undone" xml:space="preserve">
     <value>Último cambio deshecho.</value>

@@ -93,9 +93,22 @@ namespace DeepNestSharp.Domain.ViewModels
 
     public bool UsePriority => this.MainViewModel.SvgNestConfigViewModel.SvgNestConfig.UsePriority;
 
+    /// <summary>The variants rows a .dnestz brought (null for a .dnest); the window shows them once and clears this.</summary>
+    public System.Collections.Generic.IReadOnlyList<ArchivedRun> ArchivedRuns { get; set; }
+
     protected override void LoadContent()
     {
-      this.ProjectInfo.Load(this.MainViewModel.SvgNestConfigViewModel.SvgNestConfig, this.FilePath);
+      string path = this.FilePath;
+      if (ProjectArchive.IsArchive(path))
+      {
+        // Unpacked to a folder of its own; the document keeps the .dnestz as its file, so Save writes it back.
+        var (projectPath, runs) = ProjectArchive.Extract(path);
+        this.ProjectInfo.Load(this.MainViewModel.SvgNestConfigViewModel.SvgNestConfig, projectPath);
+        this.ArchivedRuns = runs;
+        return;
+      }
+
+      this.ProjectInfo.Load(this.MainViewModel.SvgNestConfigViewModel.SvgNestConfig, path);
     }
 
     protected override void NotifyContentUpdated()

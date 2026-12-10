@@ -2017,8 +2017,8 @@ Downloadseite öffnen?</value>
   </data>
   <data name="Msg_SavedWithDrawings" xml:space="preserve">
     <value>Gespeichert: {0}.
-{1} Zeichnungen kopiert nach {2}.
-Das Projekt zusammen mit diesem Ordner weitergeben.</value>
+Darin: {1} Zeichnungen, {2} Läufe.
+Eine Datei: auf einem anderen PC so öffnen, wie sie ist.</value>
   </data>
   <data name="Msg_Undone" xml:space="preserve">
     <value>Letzte Änderung rückgängig gemacht.</value>

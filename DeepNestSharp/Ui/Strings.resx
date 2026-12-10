@@ -2017,8 +2017,8 @@ Open the download page?</value>
   </data>
   <data name="Msg_SavedWithDrawings" xml:space="preserve">
     <value>Saved {0}.
-{1} drawings copied to {2}.
-Carry the project together with that folder.</value>
+{1} drawings and {2} runs inside.
+One file: open it on another PC as it is.</value>
   </data>
   <data name="Msg_Undone" xml:space="preserve">
     <value>Last change undone.</value>

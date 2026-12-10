@@ -2017,8 +2017,8 @@ SheetNest отваря проекти (*.dnest) и чертежи DXF и SC2000 
   </data>
   <data name="Msg_SavedWithDrawings" xml:space="preserve">
     <value>Запазено: {0}.
-Копирани чертежи: {1}, в папка {2}.
-Пренасяйте проекта заедно с тази папка.</value>
+Вътре чертежи: {1}, пускания: {2}.
+Един файл: на друг компютър го отворете както е.</value>
   </data>
   <data name="Msg_Undone" xml:space="preserve">
     <value>Последната промяна е отменена.</value>

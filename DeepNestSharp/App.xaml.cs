@@ -85,7 +85,7 @@ namespace DeepNestSharp
             .Where(arg => !arg.StartsWith("--", StringComparison.Ordinal) && File.Exists(arg))
             .ToArray();
           var unsupported = files
-            .Where(f => !f.EndsWith(".dnest", StringComparison.OrdinalIgnoreCase) && !DeepNestLib.IO.DxfFileExtensions.IsDxf(f))
+            .Where(f => !f.EndsWith(".dnest", StringComparison.OrdinalIgnoreCase) && !DeepNestLib.NestProject.ProjectArchive.IsArchive(f) && !DeepNestLib.IO.DxfFileExtensions.IsDxf(f))
             .ToArray();
           if (unsupported.Length > 0)
           {

@@ -2017,8 +2017,8 @@ Ouvrir la page de téléchargement ?</value>
   </data>
   <data name="Msg_SavedWithDrawings" xml:space="preserve">
     <value>Enregistré : {0}.
-{1} dessins copiés dans {2}.
-Transportez le projet avec ce dossier.</value>
+À l’intérieur : {1} dessins, {2} calculs.
+Un seul fichier : ouvrez-le tel quel sur un autre PC.</value>
   </data>
   <data name="Msg_Undone" xml:space="preserve">
     <value>Dernière modification annulée.</value>

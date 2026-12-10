@@ -48,5 +48,11 @@ namespace DeepNestSharp.Domain.ViewModels
 
     /// <summary>Saves the document; returns false when the user cancels the Save As dialog.</summary>
     bool Save(IFileViewModel fileViewModel, bool v);
+
+    /// <summary>The variants list as rows for a .dnestz (set by the window).</summary>
+    Func<System.Collections.Generic.IReadOnlyList<DeepNestLib.NestProject.ArchivedRun>> ArchiveRuns { get; set; }
+
+    /// <summary>Writes the project as a .dnestz with its drawings and runs; returns how many drawings went in and those that could not be read.</summary>
+    (int Copied, System.Collections.Generic.IReadOnlyList<string> Missing) WriteArchive(NestProjectViewModel project, string target);
   }
 }

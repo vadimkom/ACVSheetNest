@@ -2017,8 +2017,8 @@ SheetNest открывает проекты (*.dnest) и чертежи DXF и S
   </data>
   <data name="Msg_SavedWithDrawings" xml:space="preserve">
     <value>Сохранено: {0}.
-Скопировано чертежей: {1}, в папку {2}.
-Переносите проект вместе с этой папкой.</value>
+Внутри чертежей: {1}, прогонов: {2}.
+Это один файл: на другом ПК открывайте его как есть.</value>
   </data>
   <data name="Msg_Undone" xml:space="preserve">
     <value>Последнее изменение отменено.</value>

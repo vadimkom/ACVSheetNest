@@ -98,6 +98,12 @@ namespace DeepNestSharp.Ui.Views
         set => this.engineText = value ?? string.Empty;
       }
 
+      /// <summary>The engine as set (no "Draft", "Rows" or repeats added), for a .dnestz.</summary>
+      public string EngineRaw
+      {
+        get => this.engineText;
+      }
+
       /// <summary>One sheet repeated and the rest (<see cref="SparrowNestService.RepeatedSheets"/>); null for a nest.</summary>
       internal SparrowNestService.RepeatPlan Repeats { get; set; }
 
@@ -270,6 +276,7 @@ namespace DeepNestSharp.Ui.Views
       // Offcuts and remnants given a high priority are cut first, so they are listed first: the stock table
       // and the layouts of a nest both put them at the top.
       this.dxfViewer.SheetPriority = this.StockPriorityOf;
+      ViewModel.ArchiveRuns = this.ArchiveRunRows; // a .dnestz keeps the variants list
       this.dxfViewer.VirtualSheetsFor = this.VirtualSheetsOf;
       this.nestDxfViewer.VirtualSheetsFor = this.VirtualSheetsOf;
       this.nestDxfViewer.SheetPriority = this.StockPriorityOf;
@@ -1450,6 +1457,7 @@ namespace DeepNestSharp.Ui.Views
         lastNestConsumed = null;
         if (this.nestDxfViewer != null) this.nestDxfViewer.Result = null;
         this.UpdateNestedInfo(null);
+        this.RestoreArchivedRuns(doc, null);
         return;
       }
 
@@ -1505,6 +1513,7 @@ namespace DeepNestSharp.Ui.Views
         };
         this.nestRuns.Add(runItem);
         this.runsListView.SelectedItem = runItem;
+        this.RestoreArchivedRuns(doc, runItem);
 
         // The project file stores the stock AS DEDUCTED by this nest, so Clear Result must be able
         // to give those sheets back — rebuild the consumed-by-size record from the result itself.
@@ -4504,7 +4513,7 @@ namespace DeepNestSharp.Ui.Views
       }
 
       // If user dropped a project file (.dnest), open it
-      var projectFile = files.FirstOrDefault(f => string.Equals(System.IO.Path.GetExtension(f), ".dnest", StringComparison.OrdinalIgnoreCase));
+      var projectFile = files.FirstOrDefault(f => string.Equals(System.IO.Path.GetExtension(f), ".dnest", StringComparison.OrdinalIgnoreCase) || DeepNestLib.NestProject.ProjectArchive.IsArchive(f));
       if (projectFile != null)
       {
         ViewModel.LoadNestProjectInteractive(projectFile);

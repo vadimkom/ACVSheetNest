@@ -219,8 +219,10 @@ namespace DeepNestSharp.Ui.Views
     }
 
     /// <summary>
-    /// File → Save with drawings: the project and a folder "name files" beside it holding a copy of every
-    /// drawing it reads, to carry the job to another PC. The open project keeps its own paths and file.
+    /// File → Save with drawings: one .dnestz holding the project, a copy of every drawing it reads and every
+    /// run of the variants list (<see cref="ProjectArchive"/>; up to 1.1.125 a "name чертежи" folder beside a
+    /// .dnest, the user, 2026-12-09: "мне не нравится сохранение в отдельную папку"). The open project keeps
+    /// its own paths and file; a .dnestz opened later saves back into itself.
     /// </summary>
     private void OnSaveWithDrawings(object sender, RoutedEventArgs e)
     {
@@ -233,8 +235,10 @@ namespace DeepNestSharp.Ui.Views
       string folder = string.IsNullOrEmpty(current) ? null : System.IO.Path.GetDirectoryName(current);
       var dialog = new Microsoft.Win32.SaveFileDialog
       {
-        Filter = ProjectInfo.FileDialogFilter,
-        FileName = string.IsNullOrEmpty(current) ? "job.dnest" : System.IO.Path.GetFileName(current),
+        Filter = "SheetNest (*.dnestz)|*.dnestz",
+        DefaultExt = ProjectArchive.Extension,
+        AddExtension = true,
+        FileName = (string.IsNullOrEmpty(current) ? "job" : System.IO.Path.GetFileNameWithoutExtension(current)) + ProjectArchive.Extension,
         InitialDirectory = DeepNestSharp.Ui.Services.FileIoService.UsableFolder(folder),
         Title = Localization.Get("Menu_SaveWithDrawings"),
       };
@@ -246,18 +250,14 @@ namespace DeepNestSharp.Ui.Views
       try
       {
         string target = dialog.FileName;
-        string files = System.IO.Path.Combine(
-          System.IO.Path.GetDirectoryName(target),
-          System.IO.Path.GetFileNameWithoutExtension(target) + Localization.Get("Pack_FolderSuffix"));
-        var config = ViewModel.SvgNestConfigViewModel.SvgNestConfig;
-        string json = doc.ProjectInfo.ToJson();
-        var copy = ProjectInfo.FromJson(config, json);
-        copy.CommonLineGapInches = doc.ProjectInfo.CommonLineGapInches;
-        copy.CommonLineMaxClusterParts = doc.ProjectInfo.CommonLineMaxClusterParts;
-        var (copied, missing) = ProjectPaths.Pack(copy, files);
-        System.IO.File.WriteAllText(target, copy.ToJson());
+        if (!ProjectArchive.IsArchive(target))
+        {
+          target += ProjectArchive.Extension;
+        }
 
-        string message = Localization.Format("Msg_SavedWithDrawings", target, copied, files);
+        var (copied, missing) = ViewModel.WriteArchive(doc, target);
+
+        string message = Localization.Format("Msg_SavedWithDrawings", target, copied, this.ArchiveRunRows().Count);
         if (missing.Count > 0)
         {
           message += "\n\n" + Localization.Format("Msg_PackMissing", missing.Count) + "\n" + string.Join("\n", missing.Take(10));

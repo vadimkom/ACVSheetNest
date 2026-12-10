@@ -11,7 +11,7 @@ namespace DeepNestLib.NestProject
 
   public class ProjectInfo : IProjectInfo
   {
-    public const string FileDialogFilter = "DeepNest Projects (*.dnest)|*.dnest|Json (*.json)|*.json|All files (*.*)|*.*";
+    public const string FileDialogFilter = "SheetNest projects (*.dnest;*.dnestz)|*.dnest;*.dnestz|DeepNest Projects (*.dnest)|*.dnest|With drawings and runs (*.dnestz)|*.dnestz|Json (*.json)|*.json|All files (*.*)|*.*";
     private ISvgNestConfig config;
     private double commonLineGapInches = CommonLineDefaults.DefaultGapInches;
     private int commonLineMaxClusterParts = CommonLineDefaults.DefaultMaxClusterParts;

@@ -144,7 +144,19 @@ namespace DeepNestSharp.Domain.ViewModels
         string locatedFilePath;
         if (TryLocateFile(filePath, out locatedFilePath))
         {
-          this.ActiveDocument = new NestProjectViewModel(this, locatedFilePath, fileIoService);
+          NestProjectViewModel opened;
+          try
+          {
+            opened = new NestProjectViewModel(this, locatedFilePath, fileIoService);
+          }
+          catch (Exception ex) when (ProjectArchive.IsArchive(locatedFilePath) && (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException))
+          {
+            // A damaged or unreadable .dnestz: say so and keep the job on screen.
+            this.MessageService.DisplayMessageBox(ex.Message, Path.GetFileName(locatedFilePath), MessageBoxIcon.Warning);
+            return;
+          }
+
+          this.ActiveDocument = opened;
         }
       }
     }
@@ -292,9 +304,23 @@ namespace DeepNestSharp.Domain.ViewModels
 
       try
       {
-        File.WriteAllText(fileToSave.FilePath, fileToSave.TextContent);
+        if (fileToSave is NestProjectViewModel archived && ProjectArchive.IsArchive(fileToSave.FilePath))
+        {
+          var (_, missing) = this.WriteArchive(archived, fileToSave.FilePath);
+          if (missing.Count > 0)
+          {
+            this.MessageService.DisplayMessageBox(
+              UiText.Format("Msg_PackMissing", missing.Count) + "\n" + string.Join("\n", missing.Take(10)),
+              Path.GetFileName(fileToSave.FilePath),
+              MessageBoxIcon.Warning);
+          }
+        }
+        else
+        {
+          File.WriteAllText(fileToSave.FilePath, fileToSave.TextContent);
+        }
       }
-      catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+      catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
       {
         // Read-only folder, full disk, a drive pulled mid-save: say so, and the project stays unsaved
         // (closing then stops, rather than quitting with the work lost).
@@ -305,6 +331,25 @@ namespace DeepNestSharp.Domain.ViewModels
       fileToSave.IsDirty = false;
 
       return true;
+    }
+
+    /// <summary>The variants list as rows for a .dnestz (set by the window); null keeps only the nest on screen.</summary>
+    public Func<IReadOnlyList<ArchivedRun>> ArchiveRuns { get; set; }
+
+    /// <summary>
+    /// Writes <paramref name="project"/> as a .dnestz with its drawings and the variants list; the open
+    /// project keeps its own paths. Returns the drawings that could not be read.
+    /// </summary>
+    public (int Copied, IReadOnlyList<string> Missing) WriteArchive(NestProjectViewModel project, string target)
+    {
+      var config = this.SvgNestConfigViewModel.SvgNestConfig;
+      project.ProjectInfo.LastNestResultJson =
+        (NestMonitorViewModel.SelectedItem as NestResult)?.ToJson(false) ?? string.Empty;
+      var copy = ProjectInfo.FromJson(config, project.ProjectInfo.ToJson());
+      copy.CommonLineGapInches = project.ProjectInfo.CommonLineGapInches;
+      copy.CommonLineMaxClusterParts = project.ProjectInfo.CommonLineMaxClusterParts;
+      string app = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3);
+      return ProjectArchive.Write(target, copy, this.ArchiveRuns?.Invoke(), "SheetNest " + app);
     }
 
     private static bool FolderExists(string filePath)

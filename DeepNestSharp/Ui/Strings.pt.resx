@@ -2017,8 +2017,8 @@ Abrir a página de download?</value>
   </data>
   <data name="Msg_SavedWithDrawings" xml:space="preserve">
     <value>Salvo: {0}.
-{1} desenhos copiados para {2}.
-Leve o projeto junto com essa pasta.</value>
+Dentro: {1} desenhos, {2} execuções.
+Um só arquivo: abra-o como está em outro PC.</value>
   </data>
   <data name="Msg_Undone" xml:space="preserve">
     <value>Última alteração desfeita.</value>
