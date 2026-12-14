@@ -2263,6 +2263,71 @@ namespace DeepNestLib.IO
       return (targetHeight, isVertical);
     }
 
+    /// <summary>A label's width per letter, in text heights, taken generously: the laser's CAM draws the text in
+    /// its own font, wider than the 0.6 the size above assumes, and Cyrillic capitals are wider still.</summary>
+    internal const double LabelLetterWidth = 1.2;
+
+    /// <summary>How far a middle-justified label reaches above and below its point, in text heights (cap height
+    /// plus descenders).</summary>
+    internal const double LabelHalfDepth = 0.75;
+
+    /// <summary>
+    /// Keeps a part's name inside the layout's extents, the bounding box of the parts on the sheet (2026-12-14,
+    /// the user: the CAM does not cut the name's layer but counts it in the sheet's size, "width 1283 does not
+    /// fit"). The label's box, estimated with <see cref="LabelLetterWidth"/>, is moved in from the edge it
+    /// crosses, and shrunk when it is wider than the layout itself.
+    /// </summary>
+    internal static (double X, double Y, double Height) KeepLabelInside(
+      double cx, double cy, double height, bool isVertical, string text, (double MinX, double MinY, double MaxX, double MaxY) bounds)
+    {
+      double halfAlong = LabelLetterWidth * height * Math.Max(1, text?.Length ?? 1) / 2.0;
+      double halfAcross = LabelHalfDepth * height;
+      double hx = isVertical ? halfAcross : halfAlong;
+      double hy = isVertical ? halfAlong : halfAcross;
+      double w = bounds.MaxX - bounds.MinX;
+      double h = bounds.MaxY - bounds.MinY;
+      if (w <= 0 || h <= 0)
+      {
+        return (cx, cy, height);
+      }
+
+      double scale = Math.Min(1.0, Math.Min(w / (2 * hx), h / (2 * hy)));
+      if (scale < 1.0)
+      {
+        height *= scale;
+        hx *= scale;
+        hy *= scale;
+      }
+
+      return (
+        Math.Min(Math.Max(cx, bounds.MinX + hx), bounds.MaxX - hx),
+        Math.Min(Math.Max(cy, bounds.MinY + hy), bounds.MaxY - hy),
+        height);
+    }
+
+    /// <summary>The bounding box of the given placed outlines; empty (zero size) when there are none.</summary>
+    private static (double MinX, double MinY, double MaxX, double MaxY) LayoutBounds(IEnumerable<INfp> placed)
+    {
+      double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+      foreach (var poly in placed)
+      {
+        if (poly?.Points == null || poly.Points.Length == 0)
+        {
+          continue;
+        }
+
+        foreach (var p in poly.Points)
+        {
+          minX = Math.Min(minX, p.X);
+          minY = Math.Min(minY, p.Y);
+          maxX = Math.Max(maxX, p.X);
+          maxY = Math.Max(maxY, p.Y);
+        }
+      }
+
+      return minX > maxX ? (0, 0, 0, 0) : (minX, minY, maxX, maxY);
+    }
+
     private static void AppendPartNameEntities(
       DxfFile targetDxf,
       IEnumerable<IPartPlacement> placements,
@@ -2277,6 +2342,7 @@ namespace DeepNestLib.IO
       string layerName = target.Name;
       byte colorIndex = (byte)target.ColorIndex;
       EnsurePartNameLayer(targetDxf, layerName, colorIndex);
+      var bounds = LayoutBounds(placements.Select(p => p.PlacedPart));
 
       foreach (var placement in placements)
       {
@@ -2294,6 +2360,7 @@ namespace DeepNestLib.IO
 
         var (cx, cy) = ComputePartCentroid(poly);
         var (height, isVertical) = ComputeTextProperties(poly, text);
+        (cx, cy, height) = KeepLabelInside(cx, cy, height, isVertical, text, bounds);
 
         var textEntity = new DxfText
         {
@@ -2328,6 +2395,9 @@ namespace DeepNestLib.IO
       string layerName = target.Name;
       byte colorIndex = (byte)target.ColorIndex;
       EnsurePartNameLayer(targetDxf, layerName, colorIndex);
+      var bounds = LayoutBounds(polygons
+        .Where(p => p.Fitted != false && p.Sheet?.Id == sheetId)
+        .Select(p => p.Shift(p.X + sheetXoffset, p.Y)));
 
       foreach (var polygon in polygons)
       {
@@ -2352,6 +2422,7 @@ namespace DeepNestLib.IO
 
         var (cx, cy) = ComputePartCentroid(placedPoly);
         var (height, isVertical) = ComputeTextProperties(placedPoly, text);
+        (cx, cy, height) = KeepLabelInside(cx, cy, height, isVertical, text, bounds);
 
         var textEntity = new DxfText
         {

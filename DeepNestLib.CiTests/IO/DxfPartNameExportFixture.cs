@@ -79,6 +79,37 @@ namespace DeepNestLib.CiTests.IO
       tallHeight.Should().BeInRange(1.5, 10.0);
     }
 
+    /// <summary>The CAM counts the names' layer in the sheet's size (2026-12-14: "width 1283 does not fit"), so a
+    /// name never reaches past the parts' extents.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void KeepLabelInsideMovesALabelInFromTheLayoutEdge(bool vertical)
+    {
+      var bounds = (0.0, 0.0, 1250.0, 2500.0);
+      var (x, y, h) = DxfExporter.KeepLabelInside(1249, 2499, 10, vertical, "Bracket-001", bounds);
+      double halfAlong = DxfExporter.LabelLetterWidth * 10 * 11 / 2;
+      double halfAcross = DxfExporter.LabelHalfDepth * 10;
+
+      h.Should().Be(10, "it fits in the layout, so only its place changes");
+      x.Should().BeApproximately(1250 - (vertical ? halfAcross : halfAlong), 1e-9);
+      y.Should().BeApproximately(2500 - (vertical ? halfAlong : halfAcross), 1e-9);
+    }
+
+    [Fact]
+    public void KeepLabelInsideLeavesALabelWellInsideAlone()
+    {
+      DxfExporter.KeepLabelInside(600, 1200, 10, false, "Bracket", (0, 0, 1250, 2500)).Should().Be((600.0, 1200.0, 10.0));
+    }
+
+    [Fact]
+    public void KeepLabelInsideShrinksALabelWiderThanTheLayout()
+    {
+      var (x, _, h) = DxfExporter.KeepLabelInside(25, 5, 10, false, "A-very-long-part-name", (0, 0, 50, 10));
+      (DxfExporter.LabelLetterWidth * h * 21).Should().BeLessThanOrEqualTo(50 + 1e-9);
+      x.Should().BeApproximately(25, 1e-9);
+    }
+
     [Fact]
     public void ComputeTextPropertiesClampsForInches()
     {
@@ -148,11 +179,17 @@ namespace DeepNestLib.CiTests.IO
           t.TextHeight.Should().BeInRange(1.5, 10.0);
         }
 
-        // Placements are at (10, 10) and (100, 10), square 60x60 -> centroids at (40, 40) and (130, 40)
-        texts[0].Location.X.Should().BeApproximately(40, 0.1);
+        // Placements are at (10, 10) and (100, 10), square 60x60 -> centroids at (40, 40) and (130, 40). The long
+        // name (a GUID) is wider than a part, so each label is moved in until its box is inside the layout 10..160.
         texts[0].Location.Y.Should().BeApproximately(40, 0.1);
-        texts[1].Location.X.Should().BeApproximately(130, 0.1);
         texts[1].Location.Y.Should().BeApproximately(40, 0.1);
+        texts[0].Location.X.Should().BeLessThanOrEqualTo(texts[1].Location.X);
+        foreach (var t in texts)
+        {
+          double half = DxfExporter.LabelLetterWidth * t.TextHeight * t.Value.Length / 2;
+          (t.Location.X - half).Should().BeGreaterThanOrEqualTo(10 - 0.01);
+          (t.Location.X + half).Should().BeLessThanOrEqualTo(160 + 0.01);
+        }
       }
       finally
       {
