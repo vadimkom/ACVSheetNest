@@ -16,7 +16,7 @@ namespace DeepNestSharp
     /// stamp existed. It is what lets a one-off correction to a stored preference happen exactly once
     /// instead of every time the app starts.
     /// </summary>
-    public const int CurrentSettingsVersion = 4;
+    public const int CurrentSettingsVersion = 5;
 
     /// <summary>Files older than this get a stored Fast effort forgotten once (see NestEffortDefaults.NeedsEffortReset).</summary>
     public const int EffortResetVersion = 1;
@@ -26,6 +26,20 @@ namespace DeepNestSharp
 
     /// <summary>Files older than this get a stored 0°+90° (1002, the default of 1.1.68-1.1.71) put back to 90° steps once.</summary>
     public const int FourSidesAgainVersion = 4;
+
+    /// <summary>Files older than this get a stored Sparrow (engine 0, also what "never chosen" reads as) turned
+    /// into <see cref="DefaultEngineName"/> once (1.1.131, 2026-12-14, the user: "make opus the default instead
+    /// of Sparrow"). Sparrow picked from the menu after that is kept.</summary>
+    public const int OpusDefaultVersion = 5;
+
+    /// <summary>The engine the Nest button runs until the operator picks another: the v2 opus from the "engines"
+    /// folder (file name without .exe). On 10 seeds of the engine kit, best of 4 like the button, it was never
+    /// worse than the reference, and steadier than Sparrow (ENGINE_HISTORY, 2026-12-14).</summary>
+    public const string DefaultEngineName = "v2-opus55-rust";
+
+    /// <summary>Whether the stored engine is the old Sparrow default that gives way to <see cref="DefaultEngineName"/>.</summary>
+    internal static bool NeedsDefaultEngine(int nestEngine, int storedSettingsVersion)
+      => nestEngine == 0 && storedSettingsVersion < OpusDefaultVersion;
 
     /// <summary>The job's rotation code, which every part follows until it is given its own: the stored choice,
     /// else the four sides. 1.1.68-1.1.71 made 0° + 90° the default, which the user then called a mistake
@@ -112,12 +126,13 @@ namespace DeepNestSharp
     public int NestConcurrency { get; set; } = 0;
 
     /// <summary>The nesting engine: 0 = sparrow, 1 = RNest (rnest-sparrow.exe), picked with the mode in the Nest
-    /// button's arrow menu (since 1.1.73; it was in Advanced Settings). Per machine.</summary>
-    public int NestEngine { get; set; } = 0;
+    /// button's arrow menu (since 1.1.73; it was in Advanced Settings). 2 = <see cref="NestEngineName"/>. Per
+    /// machine. A new file starts on <see cref="DefaultEngineName"/> (1.1.131).</summary>
+    public int NestEngine { get; set; } = 2;
 
     /// <summary>With <see cref="NestEngine"/> = 2: the file name of an engine from the "engines" folder beside the
     /// app (engine-kit agents' work, 2026-11-18). An older build reads 2 as Sparrow.</summary>
-    public string? NestEngineName { get; set; }
+    public string? NestEngineName { get; set; } = DefaultEngineName;
 
     /// <summary>The mode the Nest button runs, last chosen from its arrow menu: 0 = Nest (the layout to cut),
     /// 1 = Draft (the quick quote). Per machine, like the other nesting choices.</summary>

@@ -409,6 +409,13 @@ namespace DeepNestSharp.Ui.Views
 
         this.nestEffort = DeepNestSharp.RasterNest.NestEffortDefaults.FromPersisted(session.NestEffort);
         SparrowNestService.ConcurrencyLimit = System.Math.Clamp(session.NestConcurrency, 0, SparrowNestService.MaxConcurrencyLimit);
+        if (SessionState.NeedsDefaultEngine(session.NestEngine, storedSettingsVersion) && DefaultEngine() != null)
+        {
+          session.NestEngine = 2;
+          session.NestEngineName = SessionState.DefaultEngineName;
+          session.Save();
+        }
+
         SparrowNestService.UseRNestEngine = session.NestEngine == 1 && RNestInstalled;
         otherEngine = session.NestEngine == 2
           ? OtherEngines().FirstOrDefault(p => string.Equals(EngineFailures.EngineName(p), session.NestEngineName, System.StringComparison.OrdinalIgnoreCase))
@@ -470,6 +477,8 @@ namespace DeepNestSharp.Ui.Views
       else
       {
         cfg.Rotations = SessionState.JobRotations(-1, SessionState.CurrentSettingsVersion); // first run: the default
+        otherEngine = DefaultEngine(); // first run: the default engine (1.1.131)
+        this.RefreshNestModeButton();
       }
 
       // Create the initial document only AFTER restoring the session. ProjectInfo snapshots the
@@ -3709,6 +3718,11 @@ namespace DeepNestSharp.Ui.Views
         return new List<string>();
       }
     }
+
+    /// <summary>The default engine's exe in the "engines" folder (<see cref="SessionState.DefaultEngineName"/>);
+    /// null when it is not installed, and then Sparrow stays the default.</summary>
+    private static string? DefaultEngine()
+      => OtherEngines().FirstOrDefault(p => string.Equals(EngineFailures.EngineName(p), SessionState.DefaultEngineName, System.StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The engine the Nest button runs, as a menu key.</summary>
     private static string? CurrentEngine => otherEngine ?? (SparrowNestService.UseRNestEngine ? RNestKey : null);
