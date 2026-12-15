@@ -2,10 +2,10 @@
 # Имя показывается без окончания -rust. Строки с # пропускаются.
 opus55-rust v5
 astra62 v2
-v2-codex-sol62 v2-5
+v2-codex-sol62 v2-11
 v2-sonnet55-rust v2-4
 v2-neon-rust v2-4
 geometry v1
 v2-opus55-rust v2-4
-v2-astra62 v2-3
+v2-astra62 v2-6
 v2-neonhyrust v2-4
