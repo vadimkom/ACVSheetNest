@@ -3776,13 +3776,13 @@ namespace DeepNestSharp.Ui.Views
 
     /// <summary>An engine's name as the operator reads it (<see cref="EngineOrder.Shown"/>): the
     /// rectangles-and-discs engine "geometry" is «Геометрия» in each language (2026-12-02, the user), the
-    /// others their file name without "-rust", each with its version from engines\versions.txt (2026-12-03).
-    /// The file name stays the key of order.txt, the saved choice and the statistics.</summary>
+    /// others their name from engines\names.txt, such as "Neon 2.4" (2026-12-15). The file name stays the key
+    /// of order.txt, the saved choice and the statistics.</summary>
     internal static string EngineShown(string label)
-      => string.IsNullOrEmpty(label) ? label : EngineOrder.Shown(label, EngineVersions.Value, Localization.Get("Engine_Geometry"));
+      => string.IsNullOrEmpty(label) ? label : EngineOrder.Shown(label, EngineNames.Value, Localization.Get("Engine_Geometry"));
 
-    private static readonly System.Lazy<IReadOnlyDictionary<string, string>> EngineVersions =
-      new(() => EngineOrder.ReadVersions(System.IO.Path.Combine(System.AppContext.BaseDirectory, "engines")));
+    private static readonly System.Lazy<IReadOnlyDictionary<string, string>> EngineNames =
+      new(() => EngineOrder.ReadNames(System.IO.Path.Combine(System.AppContext.BaseDirectory, "engines")));
 
     private System.Windows.Controls.MenuItem NestModeItem(int mode, string? engine, bool named)
     {

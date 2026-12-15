@@ -35,35 +35,37 @@ namespace DeepNestSharp.CiTests.RasterNest
     }
 
     [Fact]
-    public void AnEngineIsShownWithoutRustAndWithItsVersion()
+    public void AnEngineIsShownByItsLineInNamesTxt()
     {
-      var versions = EngineOrder.ParseVersions(new[] { "# comment", "", " opus55-rust  v5 ", "geometry v1", "neon-rust", "opus55-rust v9" });
-      versions.Should().HaveCount(2);
+      var names = EngineOrder.ParseNames(new[] { "# comment", "", " v2-neon-rust  Neon 2.4 ", "geometry Geo", "neon-rust", "v2-neon-rust Neon 9" });
+      names.Should().HaveCount(2);
 
-      EngineOrder.Shown("opus55-rust", versions, "Геометрия").Should().Be("opus55 v5");
-      EngineOrder.Shown("OPUS55-RUST", versions, "Геометрия").Should().Be("OPUS55 v5");
-      EngineOrder.Shown("geometry", versions, "Геометрия").Should().Be("Геометрия v1");
-      EngineOrder.Shown("neon-rust", versions, "Геометрия").Should().Be("neon", "a line with no version gives none");
-      EngineOrder.Shown("Sparrow", versions, "Геометрия").Should().Be("Sparrow");
-      EngineOrder.Shown("-rust", versions, "Геометрия").Should().Be("-rust");
+      EngineOrder.Shown("v2-neon-rust", names, "Геометрия").Should().Be("Neon 2.4");
+      EngineOrder.Shown("V2-NEON-RUST", names, "Геометрия").Should().Be("Neon 2.4", "file names are matched without case");
+      EngineOrder.Shown("geometry", names, "Геометрия").Should().Be("Геометрия", "geometry's name is translated, not read from the file");
+      EngineOrder.Shown("neon-rust", names, "Геометрия").Should().Be("neon", "a line with no name gives the file name without -rust");
+      EngineOrder.Shown("Sparrow", names, "Геометрия").Should().Be("Sparrow");
+      EngineOrder.Shown("-rust", names, "Геометрия").Should().Be("-rust");
     }
 
     [Fact]
-    public void TheShippedVersionsNameOnlyEnginesThatShip()
+    public void TheShippedNamesNameEveryEngineThatShipsAndNothingElse()
     {
       string dir = Path.Combine(System.AppContext.BaseDirectory, "..", "..", "..", "..", "SparrowEngine", "engines");
-      var versions = EngineOrder.ReadVersions(dir);
-      versions.Should().NotBeEmpty();
-      foreach (string name in versions.Keys)
+      var names = EngineOrder.ReadNames(dir);
+      names.Should().NotBeEmpty();
+      foreach (string name in names.Keys)
       {
         bool known = name == "Sparrow" || name == "RNest" || File.Exists(Path.Combine(dir, name + ".exe"));
-        known.Should().BeTrue($"{name} is listed in versions.txt");
+        known.Should().BeTrue($"{name} is listed in names.txt");
       }
 
-      foreach (string exe in Directory.GetFiles(dir, "*.exe"))
+      foreach (string exe in Directory.GetFiles(dir, "*.exe").Where(e => Path.GetFileNameWithoutExtension(e) != "geometry"))
       {
-        versions.Should().ContainKey(Path.GetFileNameWithoutExtension(exe), "every shipped engine shows its version");
+        names.Should().ContainKey(Path.GetFileNameWithoutExtension(exe), "every shipped engine has a name to show");
       }
+
+      names.Values.Should().OnlyHaveUniqueItems("two engines with one name could not be told apart in the menu");
     }
 
     [Fact]

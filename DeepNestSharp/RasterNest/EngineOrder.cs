@@ -55,19 +55,20 @@ namespace DeepNestSharp.RasterNest
       return (listed, engines.Where(e => !listed.Contains(e)).ToList());
     }
 
-    internal const string VersionsFileName = "versions.txt";
+    internal const string NamesFileName = "names.txt";
 
     /// <summary>
-    /// The engines' versions from <paramref name="dir"/>\versions.txt (2026-12-03, the user: "show the
-    /// engines' versions, -rust can go"): one engine per line, its name (as in order.txt) and its version,
-    /// e.g. <c>opus55-rust v5</c>; # comments. Empty when the file is missing or unreadable.
+    /// The engines' names as the operator reads them, from <paramref name="dir"/>\names.txt (2026-12-15, the
+    /// user: "v2-neon v2-4 reads clumsily"; it held versions since 2026-12-03): one engine per line, its file
+    /// name (as in order.txt) and then the name shown, e.g. <c>v2-neon-rust Neon 2.4</c>; # comments. Empty
+    /// when the file is missing or unreadable.
     /// </summary>
-    internal static IReadOnlyDictionary<string, string> ReadVersions(string dir)
+    internal static IReadOnlyDictionary<string, string> ReadNames(string dir)
     {
       try
       {
-        string path = Path.Combine(dir, VersionsFileName);
-        return File.Exists(path) ? ParseVersions(File.ReadAllLines(path)) : new Dictionary<string, string>();
+        string path = Path.Combine(dir, NamesFileName);
+        return File.Exists(path) ? ParseNames(File.ReadAllLines(path)) : new Dictionary<string, string>();
       }
       catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
       {
@@ -75,31 +76,30 @@ namespace DeepNestSharp.RasterNest
       }
     }
 
-    internal static IReadOnlyDictionary<string, string> ParseVersions(IEnumerable<string> lines)
+    internal static IReadOnlyDictionary<string, string> ParseNames(IEnumerable<string> lines)
     {
-      var versions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+      var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
       foreach (string line in lines.Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith("#", StringComparison.Ordinal)))
       {
         int space = line.IndexOfAny(new[] { ' ', '\t' });
-        if (space > 0 && !versions.ContainsKey(line[..space]))
+        string shown = space > 0 ? line[(space + 1)..].Trim() : string.Empty;
+        if (shown.Length > 0 && !names.ContainsKey(line[..space]))
         {
-          versions[line[..space]] = line[(space + 1)..].Trim();
+          names[line[..space]] = shown;
         }
       }
 
-      return versions;
+      return names;
     }
 
     /// <summary>
-    /// An engine's name as the operator reads it: a "-rust" ending dropped (it told the Rust build from the
-    /// Go one while both shipped), <paramref name="geometryName"/> for "geometry", and the version after it.
+    /// An engine's name as the operator reads it: <paramref name="geometryName"/> for "geometry" (it is
+    /// translated), else its line in names.txt, else the file name with a "-rust" ending dropped.
     /// </summary>
-    internal static string Shown(string name, IReadOnlyDictionary<string, string> versions, string geometryName)
-    {
-      string shown = string.Equals(name, "geometry", StringComparison.OrdinalIgnoreCase) ? geometryName
+    internal static string Shown(string name, IReadOnlyDictionary<string, string> names, string geometryName)
+      => string.Equals(name, "geometry", StringComparison.OrdinalIgnoreCase) ? geometryName
+        : names.TryGetValue(name, out string? shown) ? shown
         : name.EndsWith("-rust", StringComparison.OrdinalIgnoreCase) && name.Length > 5 ? name[..^5]
         : name;
-      return versions.TryGetValue(name, out string? v) && !string.IsNullOrEmpty(v) ? shown + " " + v : shown;
-    }
   }
 }
