@@ -5121,7 +5121,8 @@ namespace DeepNestSharp.Ui.Views
         this.nestLayouts.Add(layout);
       }
 
-      this.nestLayoutStrip.Visibility = this.nestLayouts.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+      // One card too (2026-12-15): it is where the sheet's size is read.
+      this.nestLayoutStrip.Visibility = this.nestLayouts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnNestLayoutCardClick(object sender, System.Windows.Input.MouseButtonEventArgs e)

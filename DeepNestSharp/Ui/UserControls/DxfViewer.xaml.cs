@@ -1026,6 +1026,10 @@ namespace DeepNestSharp.Ui.UserControls
 
       public double Height { get; init; }
 
+      /// <summary>The sheet's size as the operator reads it, "2500 × 1250 мм" (the Nesting step's cards; the
+      /// user, 2026-12-15: "add the sheets' sizes to the nesting page").</summary>
+      public string SizeText { get; init; }
+
       public ImageSource Thumbnail { get; init; }
 
       /// <summary>A sheet the stock ran short of (see <see cref="SheetGroup.IsVirtual"/>).</summary>
@@ -1034,6 +1038,14 @@ namespace DeepNestSharp.Ui.UserControls
       /// <summary>The sheets cut to it, one per copy: the nest's own sheets, or the plan's layout repeated
       /// where the plan condensed several near-equal sheets into one.</summary>
       public IReadOnlyList<ISheetPlacement> Sheets { get; init; }
+    }
+
+    /// <summary>A sheet's width × height in the project's units: millimetres to a tenth, inches to a hundredth.</summary>
+    internal static string SheetSizeText(double width, double height, bool unitsMm)
+    {
+      string format = unitsMm ? "0.#" : "0.##";
+      return $"{width.ToString(format, CultureInfo.CurrentCulture)} × {height.ToString(format, CultureInfo.CurrentCulture)} "
+        + Localization.Get(unitsMm ? "Unit_Mm" : "Unit_In");
     }
 
     /// <summary>Every layout in the order shown, each with a small picture of it.</summary>
@@ -1055,6 +1067,7 @@ namespace DeepNestSharp.Ui.UserControls
           Count = g.Count,
           Width = g.Representative.Sheet.WidthCalculated,
           Height = g.Representative.Sheet.HeightCalculated,
+          SizeText = SheetSizeText(g.Representative.Sheet.WidthCalculated, g.Representative.Sheet.HeightCalculated, this.UnitsMm),
           Thumbnail = this.Thumbnail(g.Representative, g.IsVirtual),
           IsVirtual = g.IsVirtual,
           Sheets = g.Members != null && g.Members.Count == g.Count

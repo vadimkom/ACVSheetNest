@@ -679,6 +679,7 @@
                             <StackPanel>
                               <Image Source="{Binding Thumbnail}" Height="62" Stretch="Uniform" />
                               <TextBlock Text="{Binding Caption}" FontWeight="SemiBold" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding SizeText}" Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                           </Border>
                           <DataTemplate.Triggers>
