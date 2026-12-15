@@ -2,7 +2,7 @@
 # Версию пишем числом: v2-4 у агента = 2.4. Движки протокола 1 помечены (v1).
 # «Геометрия» здесь не нужна: её имя переводится. Строки с # пропускаются.
 v2-opus55-rust Opus 2.4
-v2-sonnet55-rust Sonnet 2.4
+v2-sonnet55-rust Sonnet 2.7
 v2-codex-sol62 Sol 2.11
 v2-astra62 Astra 2.6
 v2-neon-rust Neon 2.4
