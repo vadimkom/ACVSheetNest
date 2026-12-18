@@ -3453,6 +3453,14 @@ namespace DeepNestSharp.Ui.Views
 
         EngineFailures.StopCollecting();
 
+        // Stopped with nothing to show: a protocol v2 engine is killed and answers null without throwing, which
+        // must read as a stop, not as a failed engine. "All engines" used to go on to the next engine (2026-12-18,
+        // the user: "если запустить все движки и нажать отмену - ничего не выйдет, запускается следующий движок").
+        if (result == null && token.IsCancellationRequested)
+        {
+          throw new OperationCanceledException(token);
+        }
+
         if (engineFailures.Count > 0)
         {
           engineFailed = true;
@@ -3598,6 +3606,12 @@ namespace DeepNestSharp.Ui.Views
         else if (this.nestPhaseText.Text != Localization.Get("Nest_Cancelled"))
         {
           this.nestPhaseText.Visibility = Visibility.Collapsed;
+        }
+
+        // Stop ends a whole series, also when the run still kept what it had found before the stop.
+        if (nestCts.IsCancellationRequested)
+        {
+          this.nestStopsSeries = true;
         }
 
         nestCts.Dispose();
