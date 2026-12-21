@@ -5,7 +5,7 @@ v2-opus55-rust Opus Best 4
 v2-sonnet55-rust Sonnet Best 2
 v2-codex-sol62 Sol Best 2.2.1
 v2-astra62 Astra 2.6
-v2-neon-rust Neon 2.4
+v2-neon-rust NeonHe Best 9
 v2-neonhyrust NeonHy 2.4
 opus55-rust Opus 5 (v1)
 astra62 Astra 2 (v1)
