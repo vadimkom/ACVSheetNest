@@ -409,7 +409,7 @@ namespace DeepNestSharp.Ui.Views
 
         this.nestEffort = DeepNestSharp.RasterNest.NestEffortDefaults.FromPersisted(session.NestEffort);
         SparrowNestService.ConcurrencyLimit = System.Math.Clamp(session.NestConcurrency, 0, SparrowNestService.MaxConcurrencyLimit);
-        if (SessionState.NeedsDefaultEngine(session.NestEngine, storedSettingsVersion) && DefaultEngine() != null)
+        if (SessionState.NeedsDefaultEngine(session.NestEngine, session.NestEngineName, storedSettingsVersion) && DefaultEngine() != null)
         {
           session.NestEngine = 2;
           session.NestEngineName = SessionState.DefaultEngineName;
@@ -477,7 +477,7 @@ namespace DeepNestSharp.Ui.Views
       else
       {
         cfg.Rotations = SessionState.JobRotations(-1, SessionState.CurrentSettingsVersion); // first run: the default
-        otherEngine = DefaultEngine(); // first run: the default engine (1.1.131)
+        otherEngine = DefaultEngine(); // first run: the default engine
         this.RefreshNestModeButton();
       }
 

@@ -16,7 +16,7 @@ namespace DeepNestSharp
     /// stamp existed. It is what lets a one-off correction to a stored preference happen exactly once
     /// instead of every time the app starts.
     /// </summary>
-    public const int CurrentSettingsVersion = 5;
+    public const int CurrentSettingsVersion = 6;
 
     /// <summary>Files older than this get a stored Fast effort forgotten once (see NestEffortDefaults.NeedsEffortReset).</summary>
     public const int EffortResetVersion = 1;
@@ -32,14 +32,25 @@ namespace DeepNestSharp
     /// of Sparrow"). Sparrow picked from the menu after that is kept.</summary>
     public const int OpusDefaultVersion = 5;
 
-    /// <summary>The engine the Nest button runs until the operator picks another: the v2 opus from the "engines"
-    /// folder (file name without .exe). On 10 seeds of the engine kit, best of 4 like the button, it was never
-    /// worse than the reference, and steadier than Sparrow (ENGINE_HISTORY, 2026-12-14).</summary>
-    public const string DefaultEngineName = "v2-opus55-rust";
+    /// <summary>Files older than this get a stored <see cref="OpusDefaultName"/>, the default of 1.1.131-1.1.140,
+    /// turned into <see cref="DefaultEngineName"/> once (1.1.141, 2026-12-23). Opus picked from the menu after
+    /// that is kept.</summary>
+    public const int SonnetDefaultVersion = 6;
 
-    /// <summary>Whether the stored engine is the old Sparrow default that gives way to <see cref="DefaultEngineName"/>.</summary>
-    internal static bool NeedsDefaultEngine(int nestEngine, int storedSettingsVersion)
-      => nestEngine == 0 && storedSettingsVersion < OpusDefaultVersion;
+    /// <summary>The default engine of 1.1.131-1.1.140.</summary>
+    public const string OpusDefaultName = "v2-opus55-rust";
+
+    /// <summary>The engine the Nest button runs until the operator picks another, from the "engines" folder (file
+    /// name without .exe). The file keeps the name of the engine it replaced; from 1.1.141 it is sonnet56-best-2
+    /// ("Sonnet56 Best 2" in names.txt), ahead of Opus Best on 10 seeds of the engine kit (ENGINE_HISTORY,
+    /// 2026-12-23).</summary>
+    public const string DefaultEngineName = "v2-sonnet55-rust";
+
+    /// <summary>Whether the stored engine is an old default that gives way to <see cref="DefaultEngineName"/>.</summary>
+    internal static bool NeedsDefaultEngine(int nestEngine, string? nestEngineName, int storedSettingsVersion)
+      => (nestEngine == 0 && storedSettingsVersion < OpusDefaultVersion)
+        || (nestEngine == 2 && storedSettingsVersion < SonnetDefaultVersion
+          && string.Equals(nestEngineName, OpusDefaultName, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The job's rotation code, which every part follows until it is given its own: the stored choice,
     /// else the four sides. 1.1.68-1.1.71 made 0° + 90° the default, which the user then called a mistake

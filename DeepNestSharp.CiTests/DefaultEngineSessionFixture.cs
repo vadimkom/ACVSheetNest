@@ -4,7 +4,7 @@ namespace DeepNestSharp.CiTests
   using FluentAssertions;
   using Xunit;
 
-  /// <summary>The v2 opus is the default engine instead of Sparrow (1.1.131, 2026-12-14).</summary>
+  /// <summary>The default engine instead of Sparrow (1.1.131), sonnet56 instead of opus (1.1.141).</summary>
   public class DefaultEngineSessionFixture
   {
     [Fact]
@@ -20,14 +20,18 @@ namespace DeepNestSharp.CiTests
     }
 
     [Theory]
-    [InlineData(0, 4, true)] // Sparrow stored by an older build: the old default, moved once
-    [InlineData(0, 0, true)]
-    [InlineData(0, 5, false)] // Sparrow picked after the move: kept
-    [InlineData(1, 4, false)] // RNest picked: kept
-    [InlineData(2, 4, false)] // an engine from the folder picked: kept
-    public void OnlyTheOldSparrowDefaultGivesWay(int engine, int version, bool expected)
+    [InlineData(0, null, 4, true)] // Sparrow stored by a build before 1.1.131: the old default, moved once
+    [InlineData(0, null, 0, true)]
+    [InlineData(0, null, 5, false)] // Sparrow picked after the move: kept
+    [InlineData(1, null, 4, false)] // RNest picked: kept
+    [InlineData(2, SessionState.OpusDefaultName, 5, true)] // opus, the default up to 1.1.140, moved once
+    [InlineData(2, "V2-OPUS55-RUST", 4, true)]
+    [InlineData(2, SessionState.OpusDefaultName, 6, false)] // opus picked after the move: kept
+    [InlineData(2, "v2-codex-sol62", 5, false)] // another engine from the folder picked: kept
+    [InlineData(1, SessionState.OpusDefaultName, 5, false)] // RNest picked, an old name left behind: kept
+    public void OnlyAnOldDefaultGivesWay(int engine, string name, int version, bool expected)
     {
-      SessionState.NeedsDefaultEngine(engine, version).Should().Be(expected);
+      SessionState.NeedsDefaultEngine(engine, name, version).Should().Be(expected);
     }
 
     [Fact]
